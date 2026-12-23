@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -52,9 +53,11 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -69,6 +72,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
@@ -87,9 +93,9 @@ import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ThreadScreen(url: String, initialPage: Int?) {
+fun ThreadScreen(url: String, initialPage: Int?, resumeAt: ReadAnchor? = null) {
     val navigator = LocalNavigator.current
-    val vm: ThreadViewModel = viewModel(key = "$url#$initialPage") { ThreadViewModel(url, initialPage) }
+    val vm: ThreadViewModel = viewModel(key = "$url#$initialPage") { ThreadViewModel(url, initialPage, resumeAt) }
     val state by vm.state.collectAsStateWithLifecycle()
     val saved by vm.isSaved.collectAsStateWithLifecycle()
     val textScale by VozApp.instance.settings.textScale.collectAsStateWithLifecycle()
@@ -103,12 +109,43 @@ fun ThreadScreen(url: String, initialPage: Int?) {
     // chỉ dựng phần đang hiện trên màn hình, thay vì dựng nguyên một bài dài trong một khung hình.
     val rows = remember(page) { page?.let(::buildRows).orEmpty() }
 
+    // Nhớ lần tải đã xử lý: khi xem ảnh hay mở thread khác rồi back về, màn này vào lại composition
+    // và LaunchedEffect chạy lại. Không có dòng này thì danh sách bị kéo về đầu trang.
+    var scrolledLoadId by rememberSaveable { mutableIntStateOf(0) }
     LaunchedEffect(state.loadId) {
         val p = page ?: return@LaunchedEffect
-        val idx = p.targetPostId?.let { id ->
-            rows.indexOfFirst { it is PostRow.Header && it.post.id == id }
-        } ?: -1
-        listState.scrollToItem(if (idx >= 0) idx + 1 else 0)
+        if (state.loadId == scrolledLoadId) return@LaunchedEffect
+        scrolledLoadId = state.loadId
+        // Item 0 là đầu thread, các dòng bài viết bắt đầu từ 1.
+        val anchor = state.anchor
+        val anchorIdx = anchor?.let { a ->
+            when (a.key) {
+                "header" -> 0
+                "next" -> rows.size + 1
+                else -> rows.indexOfFirst { it.key == a.key }.takeIf { it >= 0 }?.plus(1)
+            }
+        }
+        val targetIdx = p.targetPostId?.let { id ->
+            rows.indexOfFirst { it is PostRow.Header && it.post.id == id }.takeIf { it >= 0 }?.plus(1)
+        }
+        when {
+            anchorIdx != null -> listState.scrollToItem(anchorIdx, anchor.offset)
+            targetIdx != null -> listState.scrollToItem(targetIdx)
+            else -> listState.scrollToItem(0)
+        }
+    }
+
+    // Ghi chỗ đang đọc khi rời màn hình hoặc app xuống nền, không ghi trong lúc cuộn cho đỡ tốn.
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle, listState) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) vm.saveReadPosition(listState.readAnchor())
+        }
+        lifecycle.addObserver(observer)
+        onDispose {
+            lifecycle.removeObserver(observer)
+            vm.saveReadPosition(listState.readAnchor())
+        }
     }
 
     val images = remember(page) { page?.posts?.flatMap { collectImages(it.blocks) }.orEmpty() }
@@ -150,7 +187,7 @@ fun ThreadScreen(url: String, initialPage: Int?) {
                     },
                     actions = {
                         if (page?.threadId != null) {
-                            IconButton(onClick = vm::toggleBookmark) {
+                            IconButton(onClick = { vm.toggleBookmark(listState.readAnchor()) }) {
                                 Icon(
                                     if (saved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
                                     if (saved) "Bỏ lưu" else "Lưu",
@@ -164,7 +201,7 @@ fun ThreadScreen(url: String, initialPage: Int?) {
                                 DropdownMenuItem(
                                     text = { Text("Tải lại") },
                                     leadingIcon = { Icon(Icons.Outlined.Refresh, null) },
-                                    onClick = { menuOpen = false; vm.refresh() },
+                                    onClick = { menuOpen = false; vm.refresh(listState.readAnchor()) },
                                 )
                                 DropdownMenuItem(
                                     text = { Text("Chia sẻ") },
@@ -212,7 +249,7 @@ fun ThreadScreen(url: String, initialPage: Int?) {
                 page == null && state.error != null -> ErrorView(state.error!!, onRetry = vm::retry)
                 page != null -> PullToRefreshBox(
                     isRefreshing = false,
-                    onRefresh = vm::refresh,
+                    onRefresh = { vm.refresh(listState.readAnchor()) },
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
@@ -265,6 +302,13 @@ fun ThreadScreen(url: String, initialPage: Int?) {
             onGo = { showPicker = false; vm.goToPage(it) },
         )
     }
+}
+
+/** Item đầu tiên đang hiện và phần đã cuộn qua của nó; chỉ đọc khi cần, không theo dõi liên tục. */
+private fun LazyListState.readAnchor(): ReadAnchor? {
+    val first = layoutInfo.visibleItemsInfo.firstOrNull() ?: return null
+    val key = first.key as? String ?: return null
+    return ReadAnchor(key, (-first.offset).coerceAtLeast(0))
 }
 
 private fun collectImages(blocks: List<ContentBlock>): List<String> = blocks.flatMap { b ->

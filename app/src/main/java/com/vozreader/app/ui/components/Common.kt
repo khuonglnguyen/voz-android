@@ -26,6 +26,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,7 +41,9 @@ import coil3.compose.AsyncImage
 import com.vozreader.app.data.net.CloudflareChallengeException
 import com.vozreader.app.data.net.VozException
 import com.vozreader.app.ui.LocalNavigator
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.filter
 import java.io.IOException
 import kotlin.math.abs
@@ -160,4 +163,23 @@ fun InfiniteScrollEffect(listState: LazyListState, threshold: Int = 4, onLoadMor
 @Composable
 fun FeedDivider() {
     Spacer(Modifier.fillMaxWidth().height(8.dp).background(MaterialTheme.colorScheme.background))
+}
+
+/**
+ * Tín hiệu "bấm lại tab đang chọn". Dùng flow không replay (không dùng bộ đếm + LaunchedEffect)
+ * để khi màn hình quay lại composition sau khi back, danh sách không bị cuộn lên đầu ngoài ý muốn.
+ */
+val LocalScrollToTop = staticCompositionLocalOf<Flow<Unit>> { emptyFlow() }
+
+/** Cuộn [listState] lên đầu mỗi khi người dùng bấm lại tab đang chọn. */
+@Composable
+fun ScrollToTopEffect(listState: LazyListState) {
+    val events = LocalScrollToTop.current
+    LaunchedEffect(events, listState) {
+        events.collect {
+            // Đang ở rất xa thì nhảy gần về trước rồi mới animate, khỏi phải dựng cả trăm item.
+            if (listState.firstVisibleItemIndex > 8) listState.scrollToItem(8)
+            listState.animateScrollToItem(0)
+        }
+    }
 }

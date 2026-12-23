@@ -21,8 +21,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -37,17 +36,21 @@ import com.vozreader.app.ui.components.FeedDivider
 import com.vozreader.app.ui.components.FooterLoading
 import com.vozreader.app.ui.components.InfiniteScrollEffect
 import com.vozreader.app.ui.components.LoadingBox
+import com.vozreader.app.ui.components.ScrollToTopEffect
 import com.vozreader.app.ui.components.ThreadCard
 
 @Composable
 fun FeedTab(vm: FeedViewModel = viewModel()) {
     val kind by vm.kind.collectAsStateWithLifecycle()
-    // Mỗi loại bảng tin giữ vị trí cuộn riêng.
-    val listStates = remember { FeedKind.entries.associateWith { LazyListState() } }
-    key(kind) {
+    // Mỗi loại bảng tin giữ vị trí cuộn riêng. Dùng SaveableStateHolder (không phải remember)
+    // để vị trí cuộn còn nguyên khi mở bài viết rồi back về, lúc đó màn chính đã rời composition.
+    val kindStates = rememberSaveableStateHolder()
+    kindStates.SaveableStateProvider(kind) {
+        val listState = rememberLazyListState()
+        ScrollToTopEffect(listState)
         ThreadFeed(
             list = vm.list(kind),
-            listState = listStates.getValue(kind),
+            listState = listState,
             savedIds = vm.savedIds.collectAsStateWithLifecycle().value,
             onToggleSave = vm::toggleSave,
             header = { KindChips(kind, vm::select) },

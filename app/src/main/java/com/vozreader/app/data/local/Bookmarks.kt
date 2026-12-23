@@ -1,6 +1,7 @@
 package com.vozreader.app.data.local
 
 import android.content.Context
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
@@ -10,6 +11,8 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 @Entity(tableName = "bookmarks")
@@ -24,6 +27,9 @@ data class BookmarkEntity(
     val lastPage: Int,
     val totalPages: Int,
     val savedAt: Long,
+    /** Dòng đang đọc dở trong trang (key item của LazyColumn) và độ lệch, để mở lại đúng chỗ. */
+    val lastReadKey: String? = null,
+    @ColumnInfo(defaultValue = "0") val lastReadOffset: Int = 0,
 )
 
 @Dao
@@ -37,19 +43,38 @@ interface BookmarkDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(item: BookmarkEntity)
 
-    @Query("UPDATE bookmarks SET lastPage = :page, totalPages = :total WHERE threadId = :id")
+    /** Sang trang khác thì bỏ mốc đọc cũ (mốc chỉ đúng với trang đã ghi nó). */
+    @Query(
+        "UPDATE bookmarks SET lastReadKey = CASE WHEN lastPage = :page THEN lastReadKey ELSE NULL END, " +
+            "lastPage = :page, totalPages = :total WHERE threadId = :id",
+    )
     suspend fun updateProgress(id: String, page: Int, total: Int)
+
+    @Query(
+        "UPDATE bookmarks SET lastPage = :page, lastReadKey = :key, lastReadOffset = :offset " +
+            "WHERE threadId = :id",
+    )
+    suspend fun updateReadPosition(id: String, page: Int, key: String?, offset: Int)
 
     @Query("DELETE FROM bookmarks WHERE threadId = :id")
     suspend fun delete(id: String)
 }
 
-@Database(entities = [BookmarkEntity::class], version = 1, exportSchema = false)
+private val MIGRATION_1_2 = object : Migration(1, 2) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE bookmarks ADD COLUMN lastReadKey TEXT")
+        db.execSQL("ALTER TABLE bookmarks ADD COLUMN lastReadOffset INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
+@Database(entities = [BookmarkEntity::class], version = 2, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun bookmarks(): BookmarkDao
 
     companion object {
         fun create(context: Context): AppDatabase =
-            Room.databaseBuilder(context, AppDatabase::class.java, "vozreader.db").build()
+            Room.databaseBuilder(context, AppDatabase::class.java, "vozreader.db")
+                .addMigrations(MIGRATION_1_2)
+                .build()
     }
 }

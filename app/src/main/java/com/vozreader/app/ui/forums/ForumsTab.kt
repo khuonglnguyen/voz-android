@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -43,6 +44,7 @@ import com.vozreader.app.ui.VerificationBus
 import com.vozreader.app.ui.components.ErrorView
 import com.vozreader.app.ui.components.FeedDivider
 import com.vozreader.app.ui.components.LoadingBox
+import com.vozreader.app.ui.components.ScrollToTopEffect
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -91,6 +93,8 @@ private val iconColors = listOf(
 fun ForumsTab(vm: ForumsViewModel = viewModel()) {
     val navigator = LocalNavigator.current
     val state by vm.state.collectAsStateWithLifecycle()
+    val listState = rememberLazyListState()
+    ScrollToTopEffect(listState)
 
     when {
         state.categories.isEmpty() && state.loading -> LoadingBox()
@@ -100,7 +104,7 @@ fun ForumsTab(vm: ForumsViewModel = viewModel()) {
             onRefresh = vm::load,
             modifier = Modifier.fillMaxSize(),
         ) {
-            LazyColumn(Modifier.fillMaxSize()) {
+            LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
                 state.categories.forEach { cat ->
                     item(key = "h-${cat.title}") {
                         Surface(color = MaterialTheme.colorScheme.surface) {

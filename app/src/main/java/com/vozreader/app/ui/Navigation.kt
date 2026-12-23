@@ -26,6 +26,7 @@ import com.vozreader.app.ui.forum.ForumScreen
 import com.vozreader.app.ui.images.ImageViewerScreen
 import com.vozreader.app.ui.main.MainScreen
 import com.vozreader.app.ui.search.SearchScreen
+import com.vozreader.app.ui.thread.ReadAnchor
 import com.vozreader.app.ui.thread.ThreadScreen
 import com.vozreader.app.ui.verify.VerifyScreen
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -40,8 +41,11 @@ class AppNavigator(private val nav: NavHostController, private val context: Cont
     fun openForum(url: String, title: String) =
         nav.navigate("forum?url=${Uri.encode(url)}&title=${Uri.encode(title)}")
 
-    fun openThread(url: String, page: Int? = null) =
-        nav.navigate("thread?url=${Uri.encode(url)}&page=${page ?: -1}")
+    /** [resumeAt]: cuộn tới chỗ đang đọc dở sau khi tải xong (mở từ mục Đã lưu). */
+    fun openThread(url: String, page: Int? = null, resumeAt: ReadAnchor? = null) = nav.navigate(
+        "thread?url=${Uri.encode(url)}&page=${page ?: -1}" +
+            (resumeAt?.let { "&anchor=${Uri.encode(it.key)}&offset=${it.offset}" } ?: ""),
+    )
 
     fun openSearch() = nav.navigate("search")
 
@@ -149,16 +153,20 @@ fun VozNavHost(pendingLink: String?, onLinkConsumed: () -> Unit) {
                 )
             }
             composable(
-                "thread?url={url}&page={page}",
+                "thread?url={url}&page={page}&anchor={anchor}&offset={offset}",
                 arguments = listOf(
                     navArgument("url") { type = NavType.StringType },
                     navArgument("page") { type = NavType.IntType; defaultValue = -1 },
+                    navArgument("anchor") { type = NavType.StringType; nullable = true; defaultValue = null },
+                    navArgument("offset") { type = NavType.IntType; defaultValue = 0 },
                 ),
             ) { entry ->
-                val page = entry.arguments?.getInt("page") ?: -1
+                val args = entry.arguments
+                val page = args?.getInt("page") ?: -1
                 ThreadScreen(
-                    url = entry.arguments?.getString("url").orEmpty(),
+                    url = args?.getString("url").orEmpty(),
                     initialPage = page.takeIf { it > 0 },
+                    resumeAt = args?.getString("anchor")?.let { ReadAnchor(it, args.getInt("offset")) },
                 )
             }
             composable("search") { SearchScreen() }

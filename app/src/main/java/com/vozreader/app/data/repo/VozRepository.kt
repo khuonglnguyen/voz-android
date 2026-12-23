@@ -8,7 +8,10 @@ import com.vozreader.app.data.model.ThreadListPage
 import com.vozreader.app.data.model.ThreadPage
 import com.vozreader.app.data.net.VozClient
 import com.vozreader.app.data.parser.VozParser
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.net.URLEncoder
 
@@ -69,6 +72,16 @@ class VozRepository(private val bookmarkDao: BookmarkDao) {
     suspend fun removeBookmark(threadId: String) = bookmarkDao.delete(threadId)
     suspend fun updateProgress(threadId: String, page: Int, total: Int) =
         bookmarkDao.updateProgress(threadId, page, total)
+
+    /**
+     * Ghi chỗ đang đọc (chỉ có tác dụng nếu thread đã lưu). Chạy trên scope riêng chứ không phải
+     * viewModelScope, vì lúc back thì ViewModel bị huỷ ngay sau đó và lệnh ghi sẽ bị huỷ theo.
+     */
+    fun saveReadPosition(threadId: String, page: Int, key: String?, offset: Int) {
+        writeScope.launch { bookmarkDao.updateReadPosition(threadId, page, key, offset) }
+    }
+
+    private val writeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private suspend fun <T> parse(doc: org.jsoup.nodes.Document, block: (org.jsoup.nodes.Document) -> T): T =
         withContext(Dispatchers.Default) { block(doc) }

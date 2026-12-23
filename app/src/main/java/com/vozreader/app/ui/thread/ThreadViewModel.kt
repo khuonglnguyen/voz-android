@@ -26,12 +26,21 @@ data class ThreadUiState(
     val error: Throwable? = null,
     /** Tăng mỗi lần tải xong một trang, để UI biết lúc nào cần cuộn. */
     val loadId: Int = 0,
+    /** Tải xong thì cuộn về đúng chỗ này (mở lại thread đã lưu, hoặc tải lại trang đang đọc). */
+    val anchor: ReadAnchor? = null,
 )
+
+/** Chỗ đang đọc trong một trang: key của item đầu tiên đang hiện trong LazyColumn và độ lệch (px). */
+data class ReadAnchor(val key: String, val offset: Int)
 
 private val THREAD_ID = Regex("""/t/[^/]*\.(\d+)""")
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class ThreadViewModel(private val initialUrl: String, private val initialPage: Int?) : ViewModel() {
+class ThreadViewModel(
+    private val initialUrl: String,
+    private val initialPage: Int?,
+    resumeAt: ReadAnchor? = null,
+) : ViewModel() {
     private val repo = VozApp.instance.repository
 
     private val _state = MutableStateFlow(ThreadUiState())
@@ -46,9 +55,12 @@ class ThreadViewModel(private val initialUrl: String, private val initialPage: I
     private var job: Job? = null
     /** Trang đang/đã yêu cầu gần nhất, để "Thử lại" tải đúng trang. */
     private var lastRequest: Int? = initialPage
+    private var lastAnchor: ReadAnchor? = null
+    /** Vị trí đã ghi gần nhất, để khỏi ghi lại DB khi không có gì thay đổi. */
+    private var lastSaved: Pair<Int, ReadAnchor?>? = null
 
     init {
-        load(initialPage)
+        load(initialPage, resumeAt)
         viewModelScope.launch {
             VerificationBus.passed.drop(1).collect {
                 if (_state.value.error is CloudflareChallengeException) retry()
@@ -56,17 +68,19 @@ class ThreadViewModel(private val initialUrl: String, private val initialPage: I
         }
     }
 
-    fun retry() = load(lastRequest)
+    fun retry() = load(lastRequest, lastAnchor)
 
-    fun refresh() = load(_state.value.page?.page ?: lastRequest)
+    /** Tải lại trang hiện tại; có [anchor] thì giữ nguyên chỗ đang đọc. */
+    fun refresh(anchor: ReadAnchor? = null) = load(_state.value.page?.page ?: lastRequest, anchor)
 
     fun goToPage(page: Int) {
         val total = _state.value.page?.totalPages ?: return
         load(page.coerceIn(1, total))
     }
 
-    private fun load(page: Int?) {
+    private fun load(page: Int?, anchor: ReadAnchor? = null) {
         lastRequest = page
+        lastAnchor = anchor
         job?.cancel()
         _state.update { it.copy(loading = true, error = null) }
         job = viewModelScope.launch {
@@ -74,7 +88,7 @@ class ThreadViewModel(private val initialUrl: String, private val initialPage: I
             val url = _state.value.page?.url ?: initialUrl
             runCatching { repo.thread(url, page) }
                 .onSuccess { p ->
-                    _state.update { ThreadUiState(page = p, loading = false, loadId = it.loadId + 1) }
+                    _state.update { ThreadUiState(page = p, loading = false, loadId = it.loadId + 1, anchor = anchor) }
                     lastRequest = p.page
                     p.threadId?.let { id ->
                         threadId.value = id
@@ -86,7 +100,18 @@ class ThreadViewModel(private val initialUrl: String, private val initialPage: I
         }
     }
 
-    fun toggleBookmark() {
+    /** Ghi chỗ đang đọc nếu thread đã lưu. Gọi khi rời màn hình, không gọi trong lúc cuộn. */
+    fun saveReadPosition(anchor: ReadAnchor?) {
+        val p = _state.value.page ?: return
+        val id = p.threadId ?: return
+        if (!isSaved.value) return
+        val pos = p.page to anchor
+        if (pos == lastSaved) return
+        lastSaved = pos
+        repo.saveReadPosition(id, p.page, anchor?.key, anchor?.offset ?: 0)
+    }
+
+    fun toggleBookmark(anchor: ReadAnchor? = null) {
         val p = _state.value.page ?: return
         val id = p.threadId ?: return
         viewModelScope.launch {
@@ -104,6 +129,8 @@ class ThreadViewModel(private val initialUrl: String, private val initialPage: I
                         lastPage = p.page,
                         totalPages = p.totalPages,
                         savedAt = System.currentTimeMillis(),
+                        lastReadKey = anchor?.key,
+                        lastReadOffset = anchor?.offset ?: 0,
                     ),
                 )
             }

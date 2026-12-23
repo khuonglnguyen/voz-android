@@ -33,8 +33,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
@@ -46,9 +48,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vozreader.app.ui.LocalNavigator
 import com.vozreader.app.ui.bookmarks.BookmarksTab
+import com.vozreader.app.ui.components.LocalScrollToTop
 import com.vozreader.app.ui.feed.FeedTab
 import com.vozreader.app.ui.forums.ForumsTab
 import com.vozreader.app.ui.menu.MenuTab
+import kotlinx.coroutines.flow.MutableSharedFlow
 
 private data class MainTab(val label: String, val icon: ImageVector, val selectedIcon: ImageVector)
 
@@ -65,6 +69,7 @@ fun MainScreen() {
     val navigator = LocalNavigator.current
     var selected by rememberSaveable { mutableIntStateOf(0) }
     val stateHolder = rememberSaveableStateHolder()
+    val reselect = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -108,7 +113,8 @@ fun MainScreen() {
                             val isSel = i == selected
                             Tab(
                                 selected = isSel,
-                                onClick = { selected = i },
+                                // Bấm lại tab đang mở thì cuộn danh sách lên đầu.
+                                onClick = { if (isSel) reselect.tryEmit(Unit) else selected = i },
                                 icon = {
                                     Icon(
                                         if (isSel) tab.selectedIcon else tab.icon,
@@ -127,12 +133,14 @@ fun MainScreen() {
     ) { padding ->
         Box(Modifier.padding(padding).fillMaxSize().background(MaterialTheme.colorScheme.background)) {
             // Giữ trạng thái (vị trí cuộn...) của từng tab khi chuyển qua lại.
-            stateHolder.SaveableStateProvider(selected) {
-                when (selected) {
-                    0 -> FeedTab()
-                    1 -> ForumsTab()
-                    2 -> BookmarksTab()
-                    else -> MenuTab()
+            CompositionLocalProvider(LocalScrollToTop provides reselect) {
+                stateHolder.SaveableStateProvider(selected) {
+                    when (selected) {
+                        0 -> FeedTab()
+                        1 -> ForumsTab()
+                        2 -> BookmarksTab()
+                        else -> MenuTab()
+                    }
                 }
             }
         }

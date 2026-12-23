@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -38,6 +39,8 @@ import com.vozreader.app.VozApp
 import com.vozreader.app.data.local.BookmarkEntity
 import com.vozreader.app.ui.LocalNavigator
 import com.vozreader.app.ui.components.Avatar
+import com.vozreader.app.ui.components.ScrollToTopEffect
+import com.vozreader.app.ui.thread.ReadAnchor
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -52,6 +55,8 @@ class BookmarksViewModel : ViewModel() {
 fun BookmarksTab(vm: BookmarksViewModel = viewModel()) {
     val navigator = LocalNavigator.current
     val items by vm.items.collectAsStateWithLifecycle()
+    val listState = rememberLazyListState()
+    ScrollToTopEffect(listState)
     val list = items ?: return
 
     if (list.isEmpty()) {
@@ -76,7 +81,7 @@ fun BookmarksTab(vm: BookmarksViewModel = viewModel()) {
         return
     }
 
-    LazyColumn(Modifier.fillMaxSize()) {
+    LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
         item {
             Text(
                 "Đã lưu",
@@ -88,7 +93,9 @@ fun BookmarksTab(vm: BookmarksViewModel = viewModel()) {
         items(list, key = { it.threadId }) { b ->
             BookmarkRow(
                 b,
-                onOpen = { navigator.openThread(b.url, b.lastPage) },
+                onOpen = {
+                    navigator.openThread(b.url, b.lastPage, b.lastReadKey?.let { ReadAnchor(it, b.lastReadOffset) })
+                },
                 onRemove = { vm.remove(b.threadId) },
             )
         }

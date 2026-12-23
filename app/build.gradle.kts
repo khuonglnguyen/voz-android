@@ -18,8 +18,8 @@ android {
         applicationId = "com.vozreader.app"
         minSdk = 26
         targetSdk = 37
-        versionCode = 2
-        versionName = "1.0.1"
+        versionCode = 3
+        versionName = "1.0.2"
     }
 
     // Đọc thông tin ký từ keystore.properties (ở thư mục gốc, không commit).
