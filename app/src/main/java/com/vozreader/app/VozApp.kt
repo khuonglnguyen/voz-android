@@ -14,6 +14,7 @@ import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.crossfade
 import com.vozreader.app.data.local.AppDatabase
 import com.vozreader.app.data.local.Settings
+import com.vozreader.app.data.net.NetworkMonitor
 import com.vozreader.app.data.net.VozClient
 import com.vozreader.app.data.repo.VozRepository
 import com.vozreader.app.data.update.AppUpdater
@@ -26,12 +27,15 @@ class VozApp : Application(), SingletonImageLoader.Factory {
         private set
     lateinit var updater: AppUpdater
         private set
+    lateinit var network: NetworkMonitor
+        private set
 
     override fun onCreate() {
         super.onCreate()
         instance = this
         VozClient.init(this)
         settings = Settings(this)
+        network = NetworkMonitor(this)
         val db = AppDatabase.create(this)
         repository = VozRepository(db.bookmarks(), db.history())
         updater = AppUpdater(this)

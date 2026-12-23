@@ -1,5 +1,18 @@
 package com.vozreader.app.ui.menu
 
+import android.os.Build
+import androidx.compose.foundation.background
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material.icons.outlined.TouchApp
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Switch
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontFamily
+import com.vozreader.app.data.local.ReadingFont
+import kotlin.math.roundToInt
 import android.webkit.CookieManager
 import android.widget.Toast
 import androidx.compose.foundation.clickable
@@ -60,6 +73,14 @@ fun MenuTab() {
     val scope = rememberCoroutineScope()
     val theme by settings.theme.collectAsStateWithLifecycle()
     val textScale by settings.textScale.collectAsStateWithLifecycle()
+    val amoled by settings.amoled.flow.collectAsStateWithLifecycle()
+    val dynamicColor by settings.dynamicColor.flow.collectAsStateWithLifecycle()
+    val lineSpacing by settings.lineSpacing.flow.collectAsStateWithLifecycle()
+    val font by settings.readingFont.flow.collectAsStateWithLifecycle()
+    val margin by settings.margin.flow.collectAsStateWithLifecycle()
+    val swipePages by settings.swipePages.flow.collectAsStateWithLifecycle()
+    val keepScreenOn by settings.keepScreenOn.flow.collectAsStateWithLifecycle()
+    val dataSaver by settings.dataSaver.flow.collectAsStateWithLifecycle()
     val updater = VozApp.instance.updater
     val updateState by updater.state.collectAsStateWithLifecycle()
 
@@ -94,22 +115,80 @@ fun MenuTab() {
                     Text(mode.label)
                 }
             }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            SwitchRow(
+                "Nền đen tuyệt đối (AMOLED)",
+                "Áp dụng khi đang ở chế độ tối, đỡ tốn pin",
+                amoled,
+            ) { settings.amoled.set(it) }
+            if (Build.VERSION.SDK_INT >= 31) {
+                SwitchRow(
+                    "Màu theo hình nền (Material You)",
+                    if (theme == ThemeMode.SEPIA) "Không áp dụng cho Sepia" else null,
+                    dynamicColor,
+                ) { settings.dynamicColor.set(it) }
+            }
         }
 
-        SectionTitle(Icons.Outlined.TextFields, "Cỡ chữ bài viết: ${(textScale * 100).toInt()}%")
+        SectionTitle(Icons.Outlined.TextFields, "Đọc bài")
         MenuCard {
-            Slider(
-                value = textScale,
-                onValueChange = { settings.setTextScale((it * 20).toInt() / 20f) },
-                valueRange = 0.8f..1.5f,
-                steps = 13,
-                modifier = Modifier.padding(horizontal = 12.dp),
-            )
+            SliderRow("Cỡ chữ", "${(textScale * 100).roundToInt()}%", textScale, 0.8f..1.5f, 13) {
+                settings.setTextScale((it * 20).roundToInt() / 20f)
+            }
+            SliderRow("Giãn dòng", "%.1f".format(lineSpacing), lineSpacing, 1.2f..2.0f, 7) {
+                settings.lineSpacing.set((it * 10).roundToInt() / 10f)
+            }
+            SliderRow("Lề hai bên", "${margin.roundToInt()} dp", margin, 4f..32f, 13) {
+                settings.margin.set(((it / 2).roundToInt() * 2).toFloat())
+            }
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Font", modifier = Modifier.weight(1f))
+                SingleChoiceSegmentedButtonRow {
+                    ReadingFont.entries.forEachIndexed { i, f ->
+                        SegmentedButton(
+                            selected = font == f,
+                            onClick = { settings.readingFont.set(f) },
+                            shape = SegmentedButtonDefaults.itemShape(i, ReadingFont.entries.size),
+                        ) {
+                            Text(f.label, fontFamily = if (f == ReadingFont.SERIF) FontFamily.Serif else FontFamily.Default)
+                        }
+                    }
+                }
+            }
+            // Đoạn văn mẫu vẽ đúng như trong bài viết.
+            val sampleSize = 15.sp * textScale
             Text(
-                "Chữ mẫu trong bài viết",
-                fontSize = 15.sp * textScale,
-                modifier = Modifier.padding(start = 16.dp, bottom = 12.dp),
+                "Chữ mẫu trong bài viết. Đoạn này dài hơn một dòng để thấy rõ khoảng cách giữa các dòng " +
+                    "và lề hai bên khi đọc.",
+                fontSize = sampleSize,
+                lineHeight = sampleSize * lineSpacing,
+                fontFamily = if (font == ReadingFont.SERIF) FontFamily.Serif else FontFamily.Default,
+                modifier = Modifier
+                    .padding(top = 8.dp)
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.background)
+                    .padding(vertical = 8.dp)
+                    .background(MaterialTheme.colorScheme.surface)
+                    .padding(horizontal = margin.dp, vertical = 12.dp),
             )
+        }
+
+        SectionTitle(Icons.Outlined.TouchApp, "Khi đọc")
+        MenuCard {
+            SwitchRow(
+                "Vuốt ngang để chuyển trang",
+                "Vuốt trái sang trang sau, vuốt phải về trang trước",
+                swipePages,
+            ) { settings.swipePages.set(it) }
+            SwitchRow("Giữ màn hình sáng khi đọc", null, keepScreenOn) { settings.keepScreenOn.set(it) }
+            SwitchRow(
+                "Tiết kiệm dữ liệu",
+                "Khi dùng 4G/5G: ảnh trong bài chỉ tải khi chạm, bảng tin không tải ảnh xem trước",
+                dataSaver,
+            ) { settings.dataSaver.set(it) }
         }
 
         SectionTitle(Icons.Outlined.Info, "Khác")
@@ -166,6 +245,44 @@ private fun SectionTitle(icon: ImageVector, text: String) {
         Icon(icon, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.width(8.dp))
         Text(text, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun SwitchRow(title: String, subtitle: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onChange)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, fontWeight = FontWeight.Medium)
+            if (subtitle != null) {
+                Text(subtitle, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        Switch(checked = checked, onCheckedChange = null)
+    }
+}
+
+@Composable
+private fun SliderRow(
+    title: String,
+    value: String,
+    current: Float,
+    range: ClosedFloatingPointRange<Float>,
+    steps: Int,
+    onChange: (Float) -> Unit,
+) {
+    Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp)) {
+        Row {
+            Text(title, modifier = Modifier.weight(1f))
+            Text(value, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Slider(value = current, onValueChange = onChange, valueRange = range, steps = steps)
     }
 }
 

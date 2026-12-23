@@ -13,6 +13,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import coil3.compose.AsyncImage
+import com.vozreader.app.ui.theme.LocalDataSaver
 
 /**
  * Nhớ tỉ lệ (rộng/cao) của ảnh đã tải. Lần sau vẽ lại (cuộn ngược lên, mở lại thread),
@@ -36,6 +37,8 @@ fun FeedImage(
     minRatio: Float = 1f,
     maxRatio: Float = 2f,
 ) {
+    // Tiết kiệm dữ liệu trên mạng di động: bỏ hẳn ảnh xem trước.
+    if (LocalDataSaver.current) return
     var ratio by remember(url) { mutableStateOf(ImageRatios[url]) }
     var loaded by remember(url) { mutableStateOf(false) }
     AsyncImage(

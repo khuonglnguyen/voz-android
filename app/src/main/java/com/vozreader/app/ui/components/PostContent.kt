@@ -26,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -36,6 +37,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -54,8 +56,20 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import coil3.compose.LocalPlatformContext
+import coil3.request.CachePolicy
+import coil3.request.ImageRequest
 import com.vozreader.app.data.model.ContentBlock
+import com.vozreader.app.data.net.VOZ_BASE
 import com.vozreader.app.ui.LocalNavigator
+import com.vozreader.app.ui.theme.LocalDataSaver
+import com.vozreader.app.ui.theme.LocalReadingStyle
+
+/**
+ * Bấm vào "X đã nói:" của một quote: nhận id bài gốc. Màn thread cung cấp để mở bài gốc trong
+ * bottom sheet; không có thì mở thẳng bài gốc như một thread.
+ */
+val LocalQuoteHandler = staticCompositionLocalOf<((String) -> Unit)?> { null }
 
 /**
  * Vẽ nội dung bài viết từ danh sách block.
@@ -116,11 +130,13 @@ private fun RichText(block: ContentBlock.Text, textScale: Float) {
             }
         }
     }
+    val style = LocalReadingStyle.current
     Text(
         text = block.text,
         inlineContent = inline,
         fontSize = fontSize,
-        lineHeight = fontSize * 1.4f,
+        lineHeight = fontSize * style.lineSpacing,
+        fontFamily = style.fontFamily,
         color = MaterialTheme.colorScheme.onSurface,
     )
 }
@@ -140,6 +156,16 @@ private fun PostImage(block: ContentBlock.Image, onImageClick: (String) -> Unit)
     }
     var loaded by remember(block.url) { mutableStateOf(false) }
     var failed by remember(block.url) { mutableStateOf(false) }
+    // Tiết kiệm dữ liệu: chỉ lấy ảnh đã có trong cache, chưa có thì chờ người dùng chạm mới tải.
+    // Ảnh nhỏ (sticker) vẫn tải luôn vì nhẹ.
+    var allowNetwork by rememberSaveable(block.url) { mutableStateOf(false) }
+    var needTap by remember(block.url) { mutableStateOf(false) }
+    val cacheOnly = LocalDataSaver.current && !small && !allowNetwork
+    val context = LocalPlatformContext.current
+    val model: Any = remember(block.url, cacheOnly) {
+        if (!cacheOnly) block.url
+        else ImageRequest.Builder(context).data(block.url).networkCachePolicy(CachePolicy.DISABLED).build()
+    }
     if (failed) {
         Box(
             Modifier.fillMaxWidth().height(60.dp).clip(RoundedCornerShape(8.dp))
@@ -155,8 +181,23 @@ private fun PostImage(block: ContentBlock.Image, onImageClick: (String) -> Unit)
         r != null -> Modifier.fillMaxWidth().aspectRatio(r.coerceIn(0.4f, 3f))
         else -> Modifier.fillMaxWidth().height(200.dp)
     }
+    if (cacheOnly && needTap) {
+        Column(
+            sizeModifier
+                .clip(RoundedCornerShape(8.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .clickable { allowNetwork = true; needTap = false },
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Icon(Icons.Outlined.Image, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(4.dp))
+            Text("Chạm để tải ảnh", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        return
+    }
     AsyncImage(
-        model = block.url,
+        model = model,
         contentDescription = null,
         contentScale = if (small) ContentScale.Fit else ContentScale.FillWidth,
         onSuccess = { s ->
@@ -170,7 +211,7 @@ private fun PostImage(block: ContentBlock.Image, onImageClick: (String) -> Unit)
                 }
             }
         },
-        onError = { failed = true },
+        onError = { if (cacheOnly) needTap = true else failed = true },
         modifier = sizeModifier
             .clip(RoundedCornerShape(8.dp))
             .then(if (loaded) Modifier else Modifier.background(MaterialTheme.colorScheme.surfaceVariant))
@@ -190,6 +231,7 @@ private fun QuoteBlock(
     depth: Int,
 ) {
     val navigator = LocalNavigator.current
+    val quoteHandler = LocalQuoteHandler.current
     var expanded by rememberSaveable { mutableStateOf(false) }
     val long = remember(block) { block.estimatedSize() > 450 }
     val inner = remember(block, depth) {
@@ -214,7 +256,9 @@ private fun QuoteBlock(
                 fontSize = 13.sp,
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.clickable(enabled = block.sourcePostId != null) {
-                    navigator.openThread("https://voz.vn/goto/post?id=${block.sourcePostId}")
+                    val id = block.sourcePostId ?: return@clickable
+                    if (quoteHandler != null) quoteHandler(id)
+                    else navigator.openThread("$VOZ_BASE/goto/post?id=$id")
                 },
             )
             Spacer(Modifier.height(4.dp))
@@ -314,7 +358,7 @@ private fun CodeBlock(block: ContentBlock.Code) {
 @Composable
 private fun VideoBlock(block: ContentBlock.Video) {
     val navigator = LocalNavigator.current
-    if (block.thumbnailUrl != null) {
+    if (block.thumbnailUrl != null && !LocalDataSaver.current) {
         Box(
             Modifier
                 .fillMaxWidth()

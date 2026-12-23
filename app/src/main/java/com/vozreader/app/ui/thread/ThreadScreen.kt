@@ -102,6 +102,23 @@ import com.vozreader.app.ui.components.ThreadSkeleton
 import com.vozreader.app.ui.components.ContentBlockView
 import com.vozreader.app.ui.components.contentType
 import kotlin.math.roundToInt
+import androidx.compose.animation.core.animate
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.height
+import androidx.compose.material.icons.outlined.FilterList
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalView
+import com.vozreader.app.data.net.VOZ_BASE
+import com.vozreader.app.ui.components.LocalQuoteHandler
+import com.vozreader.app.ui.theme.LocalReadingStyle
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlin.math.abs
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -110,7 +127,13 @@ fun ThreadScreen(url: String, initialPage: Int?, resumeAt: ReadAnchor? = null) {
     val vm: ThreadViewModel = viewModel(key = "$url#$initialPage") { ThreadViewModel(url, initialPage, resumeAt) }
     val state by vm.state.collectAsStateWithLifecycle()
     val saved by vm.isSaved.collectAsStateWithLifecycle()
-    val textScale by VozApp.instance.settings.textScale.collectAsStateWithLifecycle()
+    val settings = VozApp.instance.settings
+    val textScale by settings.textScale.collectAsStateWithLifecycle()
+    val swipeEnabled by settings.swipePages.flow.collectAsStateWithLifecycle()
+    val keepScreenOn by settings.keepScreenOn.flow.collectAsStateWithLifecycle()
+    val filter by vm.filter.collectAsStateWithLifecycle()
+    val quote by vm.quote.collectAsStateWithLifecycle()
+    val margin = LocalReadingStyle.current.margin
     val page = state.page
     val listState = rememberLazyListState()
     var showPicker by remember { mutableStateOf(false) }
@@ -135,7 +158,59 @@ fun ThreadScreen(url: String, initialPage: Int?, resumeAt: ReadAnchor? = null) {
     // Tải xong trang mới: cuộn tới post được nhắc (nếu có), không thì lên đầu.
     // Mỗi bài được tách thành nhiều item nhỏ (đầu bài, từng đoạn/ảnh, reaction) để LazyColumn
     // chỉ dựng phần đang hiện trên màn hình, thay vì dựng nguyên một bài dài trong một khung hình.
-    val rows = remember(page) { page?.let(::buildRows).orEmpty() }
+    val rows = remember(page, filter) { page?.let { buildRows(it, filter) }.orEmpty() }
+    val scope = rememberCoroutineScope()
+
+    // Giữ màn hình sáng trong lúc ở màn thread (nếu bật trong Cài đặt).
+    val view = LocalView.current
+    DisposableEffect(view, keepScreenOn) {
+        view.keepScreenOn = keepScreenOn
+        onDispose { view.keepScreenOn = false }
+    }
+    val onQuoteClick: (String) -> Unit = remember(vm) { { id -> vm.openQuote(id) } }
+
+    // Vuốt ngang để chuyển trang: kéo quá ngưỡng rồi thả tay thì sang trang trước/sau.
+    var dragX by remember { mutableFloatStateOf(0f) }
+    val density = LocalDensity.current
+    val swipeThreshold = with(density) { 96.dp.toPx() }
+    val currentPage by rememberUpdatedState(page)
+    val currentLoading by rememberUpdatedState(state.loading)
+    // Chỉ đổi khi đổi hướng kéo / qua ngưỡng, để lúc kéo không phải dựng lại cả màn hình mỗi khung hình.
+    val swipeDir by remember { derivedStateOf { if (dragX < 0) 1 else if (dragX > 0) -1 else 0 } }
+    val swipeReady by remember { derivedStateOf { abs(dragX) >= swipeThreshold } }
+    val swipeModifier = if (!swipeEnabled) Modifier else Modifier.pointerInput(Unit) {
+        var settleJob: Job? = null
+        fun settle() {
+            settleJob = scope.launch { animate(dragX, 0f) { v, _ -> dragX = v } }
+        }
+        detectHorizontalDragGestures(
+            onDragStart = { settleJob?.cancel() },
+            onDragEnd = {
+                val p = currentPage
+                if (p != null && !currentLoading) {
+                    when {
+                        dragX <= -swipeThreshold && p.page < p.totalPages -> vm.goToPage(p.page + 1)
+                        dragX >= swipeThreshold && p.page > 1 -> vm.goToPage(p.page - 1)
+                    }
+                }
+                settle()
+            },
+            onDragCancel = { settle() },
+            onHorizontalDrag = { change, amount ->
+                val p = currentPage ?: return@detectHorizontalDragGestures
+                change.consume()
+                val before = dragX
+                var v = (dragX + amount).coerceIn(-swipeThreshold * 1.4f, swipeThreshold * 1.4f)
+                // Không có trang để sang thì không cho kéo về phía đó.
+                if (v < 0 && p.page >= p.totalPages) v = 0f
+                if (v > 0 && p.page <= 1) v = 0f
+                dragX = v
+                if ((abs(before) < swipeThreshold) != (abs(v) < swipeThreshold)) {
+                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                }
+            },
+        )
+    }
 
     // Nhớ lần tải đã xử lý: khi xem ảnh hay mở thread khác rồi back về, màn này vào lại composition
     // và LaunchedEffect chạy lại. Không có dòng này thì danh sách bị kéo về đầu trang.
@@ -144,17 +219,18 @@ fun ThreadScreen(url: String, initialPage: Int?, resumeAt: ReadAnchor? = null) {
         val p = page ?: return@LaunchedEffect
         if (state.loadId == scrolledLoadId) return@LaunchedEffect
         scrolledLoadId = state.loadId
-        // Item 0 là đầu thread, các dòng bài viết bắt đầu từ 1.
+        // Item 0 là đầu thread, rồi tới dải lọc (nếu đang lọc), sau đó mới tới các dòng bài viết.
+        val first = listOffset(null, filter)
         val anchor = state.anchor
         val anchorIdx = anchor?.let { a ->
             when (a.key) {
                 "header" -> 0
-                "next" -> rows.size + 1
-                else -> rows.indexOfFirst { it.key == a.key }.takeIf { it >= 0 }?.plus(1)
+                "next" -> rows.size + first
+                else -> rows.indexOfFirst { it.key == a.key }.takeIf { it >= 0 }?.plus(first)
             }
         }
         val targetIdx = p.targetPostId?.let { id ->
-            rows.indexOfFirst { it is PostRow.Header && it.post.id == id }.takeIf { it >= 0 }?.plus(1)
+            rows.indexOfFirst { it is PostRow.Header && it.post.id == id }.takeIf { it >= 0 }?.plus(first)
         }
         when {
             anchorIdx != null -> listState.scrollToItem(anchorIdx, anchor.offset)
@@ -236,6 +312,16 @@ fun ThreadScreen(url: String, initialPage: Int?, resumeAt: ReadAnchor? = null) {
                                     onClick = { menuOpen = false; vm.refresh(listState.readAnchor()) },
                                 )
                                 DropdownMenuItem(
+                                    text = {
+                                        Text(if (filter == PostFilter.Starter) "Hiện tất cả bài" else "Chỉ xem bài của thớt")
+                                    },
+                                    leadingIcon = { Icon(Icons.Outlined.FilterList, null) },
+                                    onClick = {
+                                        menuOpen = false
+                                        vm.setFilter(if (filter == PostFilter.Starter) null else PostFilter.Starter)
+                                    },
+                                )
+                                DropdownMenuItem(
                                     text = { Text("Chia sẻ") },
                                     leadingIcon = { Icon(Icons.Outlined.Share, null) },
                                     onClick = {
@@ -263,6 +349,8 @@ fun ThreadScreen(url: String, initialPage: Int?, resumeAt: ReadAnchor? = null) {
                 )
                 if (state.loading && page != null) {
                     LinearProgressIndicator(Modifier.fillMaxWidth())
+                } else if (page != null) {
+                    ReadingProgress(listState, Modifier.fillMaxWidth().height(2.dp))
                 }
             }
         },
@@ -270,9 +358,8 @@ fun ThreadScreen(url: String, initialPage: Int?, resumeAt: ReadAnchor? = null) {
         // Thanh chuyển trang nằm đè lên danh sách (không dùng bottomBar của Scaffold) để trượt đi được
         // mà không để lại khoảng trống; danh sách chừa đủ chỗ ở cuối để bài cuối không bị che.
         val navBottom = padding.calculateBottomPadding()
-        val density = LocalDensity.current
         val listBottom = if (showPageBar) with(density) { pageBarHeight.toDp() } else navBottom
-        Box(Modifier.padding(top = padding.calculateTopPadding()).fillMaxSize()) {
+        Box(Modifier.padding(top = padding.calculateTopPadding()).fillMaxSize().then(swipeModifier)) {
             when {
                 page == null && state.loading -> ThreadSkeleton(Modifier.fillMaxSize())
                 page == null && state.error != null -> ErrorView(state.error!!, onRetry = vm::retry)
@@ -281,10 +368,11 @@ fun ThreadScreen(url: String, initialPage: Int?, resumeAt: ReadAnchor? = null) {
                     onRefresh = { vm.refresh(listState.readAnchor()) },
                     modifier = Modifier.fillMaxSize(),
                 ) {
+                    CompositionLocalProvider(LocalQuoteHandler provides onQuoteClick) {
                     LazyColumn(
                         state = listState,
                         contentPadding = PaddingValues(bottom = listBottom),
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.fillMaxSize().graphicsLayer { translationX = dragX * 0.35f },
                     ) {
                         item(key = "header", contentType = "thread-header") {
                             ThreadHeader(page) {
@@ -294,6 +382,15 @@ fun ThreadScreen(url: String, initialPage: Int?, resumeAt: ReadAnchor? = null) {
                         }
                         if (state.error != null) {
                             item(key = "error") { ErrorView(state.error!!, onRetry = vm::retry, compact = true) }
+                        }
+                        filter?.let { f ->
+                            item(key = "filter", contentType = "filter") {
+                                FilterBanner(
+                                    filter = f,
+                                    count = rows.count { it is PostRow.Header },
+                                    onClear = { vm.setFilter(null) },
+                                )
+                            }
                         }
                         items(rows, key = { it.key }, contentType = { it.contentType }) { row ->
                             val bg = if (row.post.id == page.targetPostId) {
@@ -311,7 +408,7 @@ fun ThreadScreen(url: String, initialPage: Int?, resumeAt: ReadAnchor? = null) {
                                         .fillMaxWidth()
                                         .background(bg)
                                         .then(press)
-                                        .padding(start = 12.dp, end = 12.dp, top = if (row.first) 0.dp else 8.dp),
+                                        .padding(start = margin, end = margin, top = if (row.first) 0.dp else 8.dp),
                                 ) {
                                     ContentBlockView(row.block, onImageClick, textScale)
                                 }
@@ -327,7 +424,18 @@ fun ThreadScreen(url: String, initialPage: Int?, resumeAt: ReadAnchor? = null) {
                             }
                         }
                     }
+                    }
                 }
+            }
+
+            if (page != null && swipeDir != 0) {
+                SwipeHint(
+                    progress = { (abs(dragX) / swipeThreshold).coerceAtMost(1f) },
+                    ready = swipeReady,
+                    next = swipeDir > 0,
+                    target = page.page + swipeDir,
+                    modifier = Modifier.align(if (swipeDir > 0) Alignment.CenterEnd else Alignment.CenterStart),
+                )
             }
 
             // Nút nổi và thanh chuyển trang, cùng trượt xuống theo mức thanh trên đã ẩn.
@@ -369,7 +477,23 @@ fun ThreadScreen(url: String, initialPage: Int?, resumeAt: ReadAnchor? = null) {
             post = post,
             threadTitle = page?.title.orEmpty(),
             onSelectText = { selectPost = post },
+            onFilterAuthor = { vm.setFilter(PostFilter.Author(post.authorName)) },
             onDismiss = { actionPost = null },
+        )
+    }
+    quote?.let { q ->
+        QuoteSheet(
+            state = q,
+            textScale = textScale,
+            onOpenQuote = vm::openQuote,
+            onGoToPost = { id ->
+                vm.closeQuote()
+                // Bài nằm ngay trong trang đang xem thì cuộn tới, không thì mở trang chứa nó.
+                val idx = rows.indexOfFirst { it is PostRow.Header && it.post.id == id }
+                if (idx >= 0) scope.launch { listState.animateScrollToItem(idx + listOffset(state.error, filter)) }
+                else navigator.openThread("$VOZ_BASE/goto/post?id=$id")
+            },
+            onDismiss = vm::closeQuote,
         )
     }
     selectPost?.let { post -> SelectTextDialog(post, onDismiss = { selectPost = null }) }
@@ -384,6 +508,94 @@ fun ThreadScreen(url: String, initialPage: Int?, resumeAt: ReadAnchor? = null) {
     }
 }
 
+/** Số item đứng trước dòng bài viết đầu tiên: đầu thread, lỗi (nếu có), dải lọc (nếu có). */
+private fun listOffset(error: Throwable?, filter: PostFilter?): Int =
+    1 + (if (error != null) 1 else 0) + (if (filter != null) 1 else 0)
+
+/** Đã đọc tới đâu trong trang (0..1), tính theo item đầu tiên đang hiện và phần đã cuộn qua của nó. */
+private fun LazyListState.readProgress(): Float {
+    val info = layoutInfo
+    val first = info.visibleItemsInfo.firstOrNull() ?: return 0f
+    if (!canScrollForward) return 1f
+    val within = (-first.offset).toFloat() / first.size.coerceAtLeast(1)
+    // Trừ số item đang hiện để kéo tới cuối trang thì thanh vừa đầy.
+    val span = (info.totalItemsCount - info.visibleItemsInfo.size + 1).coerceAtLeast(1)
+    return ((first.index + within) / span).coerceIn(0f, 1f)
+}
+
+/** Vạch mỏng dưới thanh tiêu đề cho biết đã đọc tới đâu trong trang. Chỉ vẽ lại, không dựng lại khi cuộn. */
+@Composable
+private fun ReadingProgress(listState: LazyListState, modifier: Modifier) {
+    val progress = remember(listState) { derivedStateOf { listState.readProgress() } }
+    val color = MaterialTheme.colorScheme.primary
+    Box(modifier.drawBehind { drawRect(color, size = Size(size.width * progress.value, size.height)) })
+}
+
+/** Nút tròn hiện ở mép màn hình khi vuốt ngang, đầy dần tới ngưỡng chuyển trang. */
+@Composable
+private fun SwipeHint(progress: () -> Float, ready: Boolean, next: Boolean, target: Int, modifier: Modifier) {
+    Column(
+        modifier.padding(horizontal = 12.dp).graphicsLayer { alpha = progress().coerceAtLeast(0.2f) },
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            Modifier
+                .size(48.dp)
+                .clip(CircleShape)
+                .background(if (ready) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                if (next) Icons.AutoMirrored.Filled.KeyboardArrowRight else Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                null,
+                tint = if (ready) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "Trang $target",
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier
+                .clip(RoundedCornerShape(8.dp))
+                .background(MaterialTheme.colorScheme.surface)
+                .padding(horizontal = 6.dp, vertical = 2.dp),
+        )
+    }
+}
+
+/** Dải báo đang lọc bài, kèm nút bỏ lọc. */
+@Composable
+private fun FilterBanner(filter: PostFilter, count: Int, onClear: () -> Unit) {
+    val who = when (filter) {
+        PostFilter.Starter -> "chủ thớt"
+        is PostFilter.Author -> filter.name
+    }
+    Column {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.primaryContainer)
+                .padding(start = 16.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Outlined.FilterList, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
+            Spacer(Modifier.width(8.dp))
+            Text(
+                if (count > 0) "Chỉ hiện bài của $who · $count bài ở trang này"
+                else "Trang này không có bài nào của $who",
+                fontSize = 13.sp,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = onClear) { Text("Bỏ lọc") }
+        }
+        FeedDivider()
+    }
+}
+
 /** Item đầu tiên đang hiện và phần đã cuộn qua của nó; chỉ đọc khi cần, không theo dõi liên tục. */
 private fun LazyListState.readAnchor(): ReadAnchor? {
     val first = layoutInfo.visibleItemsInfo.firstOrNull() ?: return null
@@ -391,7 +603,7 @@ private fun LazyListState.readAnchor(): ReadAnchor? {
     return ReadAnchor(key, (-first.offset).coerceAtLeast(0))
 }
 
-private fun collectImages(blocks: List<ContentBlock>): List<String> = blocks.flatMap { b ->
+internal fun collectImages(blocks: List<ContentBlock>): List<String> = blocks.flatMap { b ->
     when (b) {
         is ContentBlock.Image -> listOf(b.url)
         is ContentBlock.Spoiler -> collectImages(b.blocks)
@@ -454,8 +666,9 @@ private sealed interface PostRow {
     }
 }
 
-private fun buildRows(page: ThreadPage): List<PostRow> = buildList {
+private fun buildRows(page: ThreadPage, filter: PostFilter?): List<PostRow> = buildList {
     for (post in page.posts) {
+        if (filter != null && !filter.matches(post)) continue
         add(PostRow.Header(post))
         post.blocks.forEachIndexed { i, b -> add(PostRow.Block(post, i, b)) }
         add(PostRow.Footer(post))
@@ -466,7 +679,7 @@ private fun buildRows(page: ThreadPage): List<PostRow> = buildList {
 @Composable
 private fun PostHeader(post: Post, bg: Color, modifier: Modifier, onMore: () -> Unit) {
     Column(Modifier.fillMaxWidth().background(bg).then(modifier).padding(top = 12.dp, bottom = 10.dp)) {
-        Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(start = LocalReadingStyle.current.margin), verticalAlignment = Alignment.CenterVertically) {
             Avatar(post.authorAvatar, post.authorName, 40.dp)
             Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f)) {
@@ -532,7 +745,7 @@ private fun PostFooter(post: Post, bg: Color, modifier: Modifier) {
 
 @Composable
 private fun ReactionsRow(icons: List<String>, text: String) {
-    Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.padding(horizontal = LocalReadingStyle.current.margin), verticalAlignment = Alignment.CenterVertically) {
         // Icon cảm xúc chồng lên nhau như Facebook.
         Box {
             icons.take(3).forEachIndexed { i, url ->

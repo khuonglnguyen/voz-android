@@ -4,9 +4,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.vozreader.app.VozApp
 import com.vozreader.app.data.local.BookmarkEntity
+import com.vozreader.app.data.model.Post
 import com.vozreader.app.data.model.ThreadPage
 import com.vozreader.app.data.net.CloudflareChallengeException
+import com.vozreader.app.data.net.VozException
 import com.vozreader.app.ui.VerificationBus
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,6 +33,28 @@ data class ThreadUiState(
     val anchor: ReadAnchor? = null,
 )
 
+/** Chỉ hiện bài của chủ thớt, hoặc của một người. Lọc trên các bài của trang đang xem. */
+sealed interface PostFilter {
+    fun matches(post: Post): Boolean
+
+    data object Starter : PostFilter {
+        override fun matches(post: Post) = post.isThreadStarter
+    }
+
+    data class Author(val name: String) : PostFilter {
+        override fun matches(post: Post) = post.authorName == name
+    }
+}
+
+/** Bài gốc của một quote, hiện trong bottom sheet. */
+sealed interface QuoteState {
+    val postId: String
+
+    data class Loading(override val postId: String) : QuoteState
+    data class Loaded(override val postId: String, val post: Post) : QuoteState
+    data class Failed(override val postId: String, val error: Throwable) : QuoteState
+}
+
 /** Chỗ đang đọc trong một trang: key của item đầu tiên đang hiện trong LazyColumn và độ lệch (px). */
 data class ReadAnchor(val key: String, val offset: Int)
 
@@ -51,6 +76,14 @@ class ThreadViewModel(
     val isSaved: StateFlow<Boolean> = threadId
         .flatMapLatest { id -> if (id == null) flowOf(false) else repo.isBookmarked(id) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    private val _filter = MutableStateFlow<PostFilter?>(null)
+    val filter: StateFlow<PostFilter?> = _filter.asStateFlow()
+
+    private val _quote = MutableStateFlow<QuoteState?>(null)
+    val quote: StateFlow<QuoteState?> = _quote.asStateFlow()
+    private val quoteCache = HashMap<String, Post>()
+    private var quoteJob: Job? = null
 
     private var job: Job? = null
     /** Trang đang/đã yêu cầu gần nhất, để "Thử lại" tải đúng trang. */
@@ -96,6 +129,37 @@ class ThreadViewModel(
                 }
                 .onFailure { e -> _state.update { it.copy(loading = false, error = e) } }
         }
+    }
+
+    fun setFilter(f: PostFilter?) {
+        _filter.value = f
+    }
+
+    /** Mở bài gốc của quote: có sẵn trong trang đang xem thì hiện luôn, không thì tải trang chứa nó. */
+    fun openQuote(postId: String) {
+        quoteJob?.cancel()
+        val local = _state.value.page?.posts?.firstOrNull { it.id == postId } ?: quoteCache[postId]
+        if (local != null) {
+            _quote.value = QuoteState.Loaded(postId, local)
+            return
+        }
+        _quote.value = QuoteState.Loading(postId)
+        quoteJob = viewModelScope.launch {
+            val result = try {
+                repo.post(postId)?.let { quoteCache[postId] = it; QuoteState.Loaded(postId, it) }
+                    ?: QuoteState.Failed(postId, VozException("Không tìm thấy bài viết (có thể đã bị xoá)"))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                QuoteState.Failed(postId, e)
+            }
+            _quote.value = result
+        }
+    }
+
+    fun closeQuote() {
+        quoteJob?.cancel()
+        _quote.value = null
     }
 
     /** Ghi chỗ đang đọc (lịch sử, và bookmark nếu đã lưu). Gọi khi rời màn hình, không gọi trong lúc cuộn. */

@@ -17,6 +17,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Share
@@ -97,6 +98,7 @@ fun PostActionsSheet(
     post: Post,
     threadTitle: String,
     onSelectText: () -> Unit,
+    onFilterAuthor: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val navigator = LocalNavigator.current
@@ -133,6 +135,7 @@ fun PostActionsSheet(
             SheetItem(Icons.Outlined.Share, "Chia sẻ bài viết") {
                 closeThen { navigator.share("${post.authorName} · $threadTitle", post.link) }
             }
+            SheetItem(Icons.Outlined.FilterList, "Chỉ xem bài của ${post.authorName}") { closeThen(onFilterAuthor) }
             if (post.authorUrl != null) {
                 SheetItem(Icons.Outlined.Person, "Xem trang cá nhân của ${post.authorName}") {
                     closeThen { navigator.openExternal(post.authorUrl) }

@@ -6,6 +6,7 @@ import com.vozreader.app.data.local.HistoryDao
 import com.vozreader.app.data.local.HistoryEntity
 import com.vozreader.app.data.local.exactCount
 import com.vozreader.app.data.model.ForumCategory
+import com.vozreader.app.data.model.Post
 import com.vozreader.app.data.model.SearchResultPage
 import com.vozreader.app.data.model.ThreadListPage
 import com.vozreader.app.data.model.ThreadPage
@@ -59,6 +60,10 @@ class VozRepository(
         }
         return parse(VozClient.fetch(url)) { VozParser.parseThread(it, url) }
     }
+
+    /** Một bài viết bất kỳ theo id (mở trang chứa nó qua /goto/post rồi lấy đúng bài). */
+    suspend fun post(postId: String): Post? =
+        thread("/goto/post?id=$postId", null).posts.firstOrNull { it.id == postId }
 
     fun searchUrl(query: String): String =
         "/search/search?keywords=${URLEncoder.encode(query, "UTF-8")}&o=date"
