@@ -24,14 +24,29 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class ThreadUiState(
-    val page: ThreadPage? = null,
+    /** Các trang đang hiện, liên tiếp và tăng dần. Chế độ phân trang thì luôn chỉ có một trang. */
+    val pages: List<ThreadPage> = emptyList(),
+    /** Đang tải lần đầu, nhảy trang hoặc tải lại. */
     val loading: Boolean = true,
     val error: Throwable? = null,
-    /** Tăng mỗi lần tải xong một trang, để UI biết lúc nào cần cuộn. */
+    /** Cuộn liên tục: đang tải thêm trang sau / trang trước, và lỗi của lần tải đó. */
+    val appending: Boolean = false,
+    val appendError: Throwable? = null,
+    val prepending: Boolean = false,
+    val prependError: Throwable? = null,
+    /** Tăng mỗi lần tải mới từ đầu (mở thread, nhảy trang), để UI biết lúc nào cần cuộn. */
     val loadId: Int = 0,
     /** Tải xong thì cuộn về đúng chỗ này (mở lại thread đã lưu, hoặc tải lại trang đang đọc). */
     val anchor: ReadAnchor? = null,
-)
+    /** Post được nhắc trong link mở thread (#post-123, /goto/post), để cuộn tới và tô nền. */
+    val targetPostId: String? = null,
+) {
+    /** Trang đầu tiên đang hiện; tiêu đề, URL, chuyên mục... của thread lấy từ đây. */
+    val first: ThreadPage? get() = pages.firstOrNull()
+    val last: ThreadPage? get() = pages.lastOrNull()
+    /** Tổng số trang mới nhất (thread có thể dài thêm trong lúc đọc). */
+    val totalPages: Int get() = pages.maxOfOrNull { it.totalPages } ?: 1
+}
 
 /** Chỉ hiện bài của chủ thớt, hoặc của một người. Lọc trên các bài của trang đang xem. */
 sealed interface PostFilter {
@@ -86,9 +101,13 @@ class ThreadViewModel(
     private var quoteJob: Job? = null
 
     private var job: Job? = null
+    private var appendJob: Job? = null
+    private var prependJob: Job? = null
     /** Trang đang/đã yêu cầu gần nhất, để "Thử lại" tải đúng trang. */
     private var lastRequest: Int? = initialPage
     private var lastAnchor: ReadAnchor? = null
+    /** Trang của lần tải lại gần nhất, để thử lại sau khi qua Cloudflare. */
+    private var lastRefresh: Int? = null
     /** Vị trí đã ghi gần nhất, để khỏi ghi lại DB khi không có gì thay đổi. */
     private var lastSaved: Pair<Int, ReadAnchor?>? = null
 
@@ -96,32 +115,108 @@ class ThreadViewModel(
         load(initialPage, resumeAt)
         viewModelScope.launch {
             VerificationBus.passed.drop(1).collect {
-                if (_state.value.error is CloudflareChallengeException) retry()
+                val s = _state.value
+                when {
+                    s.error is CloudflareChallengeException -> if (s.pages.isEmpty()) retry() else refresh(lastRefresh)
+                    s.appendError is CloudflareChallengeException -> loadNext()
+                    s.prependError is CloudflareChallengeException -> loadPrevious()
+                }
             }
         }
     }
 
     fun retry() = load(lastRequest, lastAnchor)
 
-    /** Tải lại trang hiện tại; có [anchor] thì giữ nguyên chỗ đang đọc. */
-    fun refresh(anchor: ReadAnchor? = null) = load(_state.value.page?.page ?: lastRequest, anchor)
+    /** Tải lại một trang đang hiện (mặc định trang cuối) và thay đúng chỗ, giữ nguyên chỗ đang đọc. */
+    fun refresh(page: Int? = null) {
+        val s = _state.value
+        val base = s.first ?: return retry()
+        val target = page ?: s.last!!.page
+        lastRefresh = target
+        job?.cancel()
+        _state.update { it.copy(loading = true, error = null) }
+        job = viewModelScope.launch {
+            fetch(base.url, target)
+                .onSuccess { p ->
+                    _state.update { st ->
+                        if (st.pages.any { it.page == p.page }) {
+                            st.copy(loading = false, pages = st.pages.map { if (it.page == p.page) p else it })
+                        } else {
+                            // voz trả về trang khác (trang đã bị xoá bớt...): hiện lại từ trang đó.
+                            ThreadUiState(pages = listOf(p), loading = false, loadId = st.loadId + 1)
+                        }
+                    }
+                    repo.recordVisit(p)
+                }
+                .onFailure { e -> _state.update { it.copy(loading = false, error = e) } }
+        }
+    }
 
+    /** Mở thẳng một trang, bỏ các trang đang hiện. */
     fun goToPage(page: Int) {
-        val total = _state.value.page?.totalPages ?: return
-        load(page.coerceIn(1, total))
+        if (_state.value.pages.isEmpty()) return
+        load(page.coerceIn(1, _state.value.totalPages))
+    }
+
+    /** Cuộn liên tục: nối trang sau vào cuối danh sách. */
+    fun loadNext() {
+        val s = _state.value
+        val last = s.last ?: return
+        if (s.loading || s.appending || last.page >= s.totalPages) return
+        _state.update { it.copy(appending = true, appendError = null) }
+        appendJob = viewModelScope.launch {
+            fetch(last.url, last.page + 1)
+                .onSuccess { p ->
+                    _state.update { st ->
+                        val ok = st.last?.page == last.page && p.page > last.page
+                        st.copy(appending = false, pages = if (ok) st.pages + p else st.pages)
+                    }
+                    repo.recordVisit(p)
+                }
+                .onFailure { e -> _state.update { it.copy(appending = false, appendError = e) } }
+        }
+    }
+
+    /** Cuộn liên tục: chèn trang trước lên đầu danh sách. */
+    fun loadPrevious() {
+        val s = _state.value
+        val first = s.first ?: return
+        if (s.loading || s.prepending || first.page <= 1) return
+        _state.update { it.copy(prepending = true, prependError = null) }
+        prependJob = viewModelScope.launch {
+            fetch(first.url, first.page - 1)
+                .onSuccess { p ->
+                    _state.update { st ->
+                        val ok = st.first?.page == first.page && p.page < first.page
+                        st.copy(prepending = false, pages = if (ok) listOf(p) + st.pages else st.pages)
+                    }
+                    repo.recordVisit(p)
+                }
+                .onFailure { e -> _state.update { it.copy(prepending = false, prependError = e) } }
+        }
     }
 
     private fun load(page: Int?, anchor: ReadAnchor? = null) {
         lastRequest = page
         lastAnchor = anchor
         job?.cancel()
-        _state.update { it.copy(loading = true, error = null) }
+        appendJob?.cancel()
+        prependJob?.cancel()
+        _state.update { it.copy(loading = true, error = null, appending = false, prepending = false) }
         job = viewModelScope.launch {
             // Lần đầu mở URL gốc (có thể là /goto/post, /post-123, /latest); sau đó đi theo số trang.
-            val url = _state.value.page?.url ?: initialUrl
-            runCatching { repo.thread(url, page) }
+            val url = _state.value.first?.url ?: initialUrl
+            fetch(url, page)
                 .onSuccess { p ->
-                    _state.update { ThreadUiState(page = p, loading = false, loadId = it.loadId + 1, anchor = anchor) }
+                    _state.update {
+                        ThreadUiState(
+                            pages = listOf(p),
+                            loading = false,
+                            loadId = it.loadId + 1,
+                            anchor = anchor,
+                            targetPostId = p.targetPostId,
+                        )
+                    }
                     lastRequest = p.page
                     p.threadId?.let { threadId.value = it }
                     // Ghi lịch sử đọc (và trang đang đọc nếu thread đã lưu).
@@ -131,6 +226,15 @@ class ThreadViewModel(
         }
     }
 
+    /** Tải một trang; bị huỷ (do nhảy trang khác) thì huỷ luôn, không báo thành lỗi. */
+    private suspend fun fetch(url: String, page: Int?): Result<ThreadPage> = try {
+        Result.success(repo.thread(url, page))
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
+
     fun setFilter(f: PostFilter?) {
         _filter.value = f
     }
@@ -138,7 +242,8 @@ class ThreadViewModel(
     /** Mở bài gốc của quote: có sẵn trong trang đang xem thì hiện luôn, không thì tải trang chứa nó. */
     fun openQuote(postId: String) {
         quoteJob?.cancel()
-        val local = _state.value.page?.posts?.firstOrNull { it.id == postId } ?: quoteCache[postId]
+        val local = _state.value.pages.firstNotNullOfOrNull { p -> p.posts.firstOrNull { it.id == postId } }
+            ?: quoteCache[postId]
         if (local != null) {
             _quote.value = QuoteState.Loaded(postId, local)
             return
@@ -163,32 +268,33 @@ class ThreadViewModel(
     }
 
     /** Ghi chỗ đang đọc (lịch sử, và bookmark nếu đã lưu). Gọi khi rời màn hình, không gọi trong lúc cuộn. */
-    fun saveReadPosition(anchor: ReadAnchor?) {
-        val p = _state.value.page ?: return
-        val id = p.threadId ?: return
-        val pos = p.page to anchor
+    fun saveReadPosition(page: Int, anchor: ReadAnchor?) {
+        val id = _state.value.first?.threadId ?: return
+        val pos = page to anchor
         if (pos == lastSaved) return
         lastSaved = pos
-        repo.saveReadPosition(id, p.page, anchor?.key, anchor?.offset ?: 0)
+        repo.saveReadPosition(id, page, anchor?.key, anchor?.offset ?: 0)
     }
 
-    fun toggleBookmark(anchor: ReadAnchor? = null) {
-        val p = _state.value.page ?: return
+    /** [page]: trang đang đọc (cuộn liên tục thì có thể khác trang đầu đang hiện). */
+    fun toggleBookmark(page: Int, anchor: ReadAnchor? = null) {
+        val s = _state.value
+        val p = s.first ?: return
         val id = p.threadId ?: return
         viewModelScope.launch {
             if (isSaved.value) repo.removeBookmark(id)
             else {
-                val first = p.posts.firstOrNull()
+                val first = s.pages.firstOrNull { it.page == 1 }?.posts?.firstOrNull()
                 repo.saveBookmark(
                     BookmarkEntity(
                         threadId = id,
                         title = p.title,
                         url = p.url,
                         forumName = p.forumName,
-                        authorName = if (p.page == 1) first?.authorName else null,
-                        authorAvatar = if (p.page == 1) first?.authorAvatar else null,
-                        lastPage = p.page,
-                        totalPages = p.totalPages,
+                        authorName = first?.authorName,
+                        authorAvatar = first?.authorAvatar,
+                        lastPage = page,
+                        totalPages = s.totalPages,
                         savedAt = System.currentTimeMillis(),
                         lastReadKey = anchor?.key,
                         lastReadOffset = anchor?.offset ?: 0,

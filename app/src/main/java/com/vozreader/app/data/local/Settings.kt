@@ -18,6 +18,12 @@ enum class ReadingFont(val label: String) {
     SERIF("Có chân"),
 }
 
+/** Cách đọc một thread nhiều trang. */
+enum class PagingMode(val label: String, val description: String) {
+    SCROLL("Cuộn liên tục", "Cuộn tới cuối trang là tự tải và nối trang sau, không cần chuyển trang"),
+    PAGES("Phân trang", "Đọc từng trang một, bấm hoặc vuốt ngang để chuyển trang"),
+}
+
 class Settings(context: Context) {
     private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
@@ -83,7 +89,9 @@ class Settings(context: Context) {
 
     // ---------- Hành vi ----------
 
-    /** Vuốt ngang trong thread để chuyển trang. */
+    /** Cuộn liên tục qua các trang, hay đọc từng trang một. */
+    val pagingMode = enum("paging_mode", PagingMode.SCROLL)
+    /** Vuốt ngang trong thread để chuyển trang (chỉ ở chế độ phân trang). */
     val swipePages = bool("swipe_pages", true)
     /** Giữ màn hình sáng khi đang đọc thread. */
     val keepScreenOn = bool("keep_screen_on", false)

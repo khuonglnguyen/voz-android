@@ -11,6 +11,7 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Switch
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
+import com.vozreader.app.data.local.PagingMode
 import com.vozreader.app.data.local.ReadingFont
 import kotlin.math.roundToInt
 import android.webkit.CookieManager
@@ -78,6 +79,7 @@ fun MenuTab() {
     val lineSpacing by settings.lineSpacing.flow.collectAsStateWithLifecycle()
     val font by settings.readingFont.flow.collectAsStateWithLifecycle()
     val margin by settings.margin.flow.collectAsStateWithLifecycle()
+    val pagingMode by settings.pagingMode.flow.collectAsStateWithLifecycle()
     val swipePages by settings.swipePages.flow.collectAsStateWithLifecycle()
     val keepScreenOn by settings.keepScreenOn.flow.collectAsStateWithLifecycle()
     val dataSaver by settings.dataSaver.flow.collectAsStateWithLifecycle()
@@ -178,11 +180,32 @@ fun MenuTab() {
 
         SectionTitle(Icons.Outlined.TouchApp, "Khi đọc")
         MenuCard {
-            SwitchRow(
-                "Vuốt ngang để chuyển trang",
-                "Vuốt trái sang trang sau, vuốt phải về trang trước",
-                swipePages,
-            ) { settings.swipePages.set(it) }
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                Text("Kiểu đọc thread")
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                    PagingMode.entries.forEachIndexed { i, m ->
+                        SegmentedButton(
+                            selected = pagingMode == m,
+                            onClick = { settings.pagingMode.set(m) },
+                            shape = SegmentedButtonDefaults.itemShape(i, PagingMode.entries.size),
+                        ) { Text(m.label) }
+                    }
+                }
+                Text(
+                    pagingMode.description,
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+            }
+            // Vuốt chuyển trang chỉ có ở chế độ phân trang; cuộn liên tục thì vuốt ngang không làm gì.
+            if (pagingMode == PagingMode.PAGES) {
+                SwitchRow(
+                    "Vuốt ngang để chuyển trang",
+                    "Vuốt trái sang trang sau, vuốt phải về trang trước",
+                    swipePages,
+                ) { settings.swipePages.set(it) }
+            }
             SwitchRow("Giữ màn hình sáng khi đọc", null, keepScreenOn) { settings.keepScreenOn.set(it) }
             SwitchRow(
                 "Tiết kiệm dữ liệu",
