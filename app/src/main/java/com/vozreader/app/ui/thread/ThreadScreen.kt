@@ -109,6 +109,7 @@ import androidx.compose.animation.core.animate
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.height
 import androidx.compose.material.icons.outlined.FilterList
+import androidx.compose.material.icons.outlined.Pages
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -161,7 +162,8 @@ fun ThreadScreen(url: String, initialPage: Int?, resumeAt: ReadAnchor? = null) {
     val expandBars: () -> Unit = remember(scrollBehavior) { { scrollBehavior.state.heightOffset = 0f } }
     /** Chiều cao thanh chuyển trang (px), để chừa chỗ cuối danh sách và trượt nó theo thanh trên. */
     var pageBarHeight by remember { mutableIntStateOf(0) }
-    val showPageBar = page != null && totalPages > 1
+    // Cuộn liên tục thì không cần thanh chuyển trang (nhảy trang qua menu "Đến trang…").
+    val showPageBar = !continuous && page != null && totalPages > 1
 
     // Mỗi bài được tách thành nhiều item nhỏ (đầu bài, từng đoạn/ảnh, reaction) để LazyColumn
     // chỉ dựng phần đang hiện trên màn hình, thay vì dựng nguyên một bài dài trong một khung hình.
@@ -362,6 +364,13 @@ fun ThreadScreen(url: String, initialPage: Int?, resumeAt: ReadAnchor? = null) {
                         Box {
                             IconButton(onClick = { menuOpen = true }) { Icon(Icons.Filled.MoreVert, "Thêm") }
                             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                                if (continuous && totalPages > 1) {
+                                    DropdownMenuItem(
+                                        text = { Text("Đến trang…") },
+                                        leadingIcon = { Icon(Icons.Outlined.Pages, null) },
+                                        onClick = { menuOpen = false; showPicker = true },
+                                    )
+                                }
                                 DropdownMenuItem(
                                     text = { Text("Tải lại") },
                                     leadingIcon = { Icon(Icons.Outlined.Refresh, null) },
@@ -405,7 +414,7 @@ fun ThreadScreen(url: String, initialPage: Int?, resumeAt: ReadAnchor? = null) {
                 )
                 if (state.loading && page != null) {
                     LinearProgressIndicator(Modifier.fillMaxWidth())
-                } else if (page != null) {
+                } else if (page != null && !continuous) {
                     ReadingProgress(listState, rows, pageRanges, rowsStart, Modifier.fillMaxWidth().height(2.dp))
                 }
             }
