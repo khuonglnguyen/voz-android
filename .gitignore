@@ -9,3 +9,8 @@
 .externalNativeBuild/
 .cxx/
 .kotlin/
+
+# Release signing (KHÔNG commit)
+/keystore.properties
+/keystore/
+/dist/

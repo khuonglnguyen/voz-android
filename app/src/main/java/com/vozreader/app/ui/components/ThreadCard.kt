@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -35,12 +34,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil3.compose.AsyncImage
 import com.vozreader.app.data.model.ThreadSummary
 import com.vozreader.app.ui.theme.ReactionDown
 import com.vozreader.app.ui.theme.ReactionUp
@@ -80,12 +77,7 @@ fun ThreadCard(
                         )
                     } else if (p.imageUrl != null) {
                         Spacer(Modifier.size(8.dp))
-                        AsyncImage(
-                            model = p.imageUrl,
-                            contentDescription = null,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxWidth().heightIn(max = 400.dp),
-                        )
+                        FeedImage(p.imageUrl)
                     }
                 }
                 Spacer(Modifier.size(10.dp))
@@ -205,12 +197,7 @@ fun PrefixChip(text: String) {
 fun LinkPreviewBox(imageUrl: String?, siteName: String?, text: String?, title: String? = null) {
     Column(Modifier.fillMaxWidth()) {
         if (imageUrl != null) {
-            AsyncImage(
-                model = imageUrl,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp, max = 320.dp),
-            )
+            FeedImage(imageUrl, defaultRatio = 1.91f, minRatio = 1.91f, maxRatio = 1.91f)
         }
         Column(
             Modifier

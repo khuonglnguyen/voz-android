@@ -8,11 +8,9 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -41,6 +39,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -53,7 +54,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
-import coil3.compose.SubcomposeAsyncImage
 import com.vozreader.app.data.model.ContentBlock
 import com.vozreader.app.ui.LocalNavigator
 
@@ -70,18 +70,38 @@ fun PostContent(
     modifier: Modifier = Modifier,
 ) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        blocks.forEach { block ->
-            when (block) {
-                is ContentBlock.Text -> RichText(block, textScale)
-                is ContentBlock.Image -> PostImage(block, onImageClick)
-                is ContentBlock.Quote -> QuoteBlock(block, onImageClick, textScale, depth)
-                is ContentBlock.Spoiler -> SpoilerBlock(block, onImageClick, textScale, depth)
-                is ContentBlock.Code -> CodeBlock(block)
-                is ContentBlock.Video -> VideoBlock(block)
-                is ContentBlock.LinkCard -> LinkCardBlock(block)
-            }
-        }
+        blocks.forEach { block -> ContentBlockView(block, onImageClick, textScale, depth) }
     }
+}
+
+/** Vẽ một block. Màn thread gọi trực tiếp để mỗi block là một item của LazyColumn. */
+@Composable
+fun ContentBlockView(
+    block: ContentBlock,
+    onImageClick: (String) -> Unit,
+    textScale: Float = 1f,
+    depth: Int = 0,
+) {
+    when (block) {
+        is ContentBlock.Text -> RichText(block, textScale)
+        is ContentBlock.Image -> PostImage(block, onImageClick)
+        is ContentBlock.Quote -> QuoteBlock(block, onImageClick, textScale, depth)
+        is ContentBlock.Spoiler -> SpoilerBlock(block, onImageClick, textScale, depth)
+        is ContentBlock.Code -> CodeBlock(block)
+        is ContentBlock.Video -> VideoBlock(block)
+        is ContentBlock.LinkCard -> LinkCardBlock(block)
+    }
+}
+
+/** Loại block, dùng làm contentType để LazyColumn tái sử dụng item cùng loại. */
+fun ContentBlock.contentType(): String = when (this) {
+    is ContentBlock.Text -> "text"
+    is ContentBlock.Image -> "image"
+    is ContentBlock.Quote -> "quote"
+    is ContentBlock.Spoiler -> "spoiler"
+    is ContentBlock.Code -> "code"
+    is ContentBlock.Video -> "video"
+    is ContentBlock.LinkCard -> "link"
 }
 
 @Composable
@@ -112,28 +132,48 @@ private fun PostImage(block: ContentBlock.Image, onImageClick: (String) -> Unit)
     val h = block.height
     // Ảnh nhỏ (sticker, meme bé) giữ kích thước gốc, ảnh lớn kéo hết chiều ngang.
     val small = w != null && w < 220
+    // Tỉ lệ ảnh: lấy từ HTML, hoặc từ lần tải trước (để cuộn lại không bị nhảy).
+    var ratio by remember(block.url) {
+        mutableStateOf(
+            if (w != null && h != null && w > 0 && h > 0) w.toFloat() / h else ImageRatios[block.url],
+        )
+    }
+    var loaded by remember(block.url) { mutableStateOf(false) }
+    var failed by remember(block.url) { mutableStateOf(false) }
+    if (failed) {
+        Box(
+            Modifier.fillMaxWidth().height(60.dp).clip(RoundedCornerShape(8.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .clickable { navigator.openExternal(block.url) },
+            contentAlignment = Alignment.Center,
+        ) { Text("Không tải được ảnh – bấm để mở", fontSize = 13.sp) }
+        return
+    }
+    val r = ratio
     val sizeModifier = when {
         small -> Modifier.width(w!!.dp).then(if (h != null) Modifier.height(h.dp) else Modifier)
-        w != null && h != null && w > 0 && h > 0 ->
-            Modifier.fillMaxWidth().aspectRatio((w.toFloat() / h).coerceIn(0.4f, 3f))
-        else -> Modifier.fillMaxWidth().heightIn(min = 80.dp)
+        r != null -> Modifier.fillMaxWidth().aspectRatio(r.coerceIn(0.4f, 3f))
+        else -> Modifier.fillMaxWidth().height(200.dp)
     }
-    SubcomposeAsyncImage(
+    AsyncImage(
         model = block.url,
         contentDescription = null,
         contentScale = if (small) ContentScale.Fit else ContentScale.FillWidth,
-        loading = {
-            Box(Modifier.fillMaxWidth().height(160.dp).background(MaterialTheme.colorScheme.surfaceVariant))
+        onSuccess = { s ->
+            loaded = true
+            if (ratio == null) {
+                val img = s.result.image
+                if (img.width > 0 && img.height > 0) {
+                    val newRatio = img.width.toFloat() / img.height
+                    ImageRatios[block.url] = newRatio
+                    ratio = newRatio
+                }
+            }
         },
-        error = {
-            Box(
-                Modifier.fillMaxWidth().height(60.dp).background(MaterialTheme.colorScheme.surfaceVariant)
-                    .clickable { navigator.openExternal(block.url) },
-                contentAlignment = Alignment.Center,
-            ) { Text("Không tải được ảnh – bấm để mở", fontSize = 13.sp) }
-        },
+        onError = { failed = true },
         modifier = sizeModifier
             .clip(RoundedCornerShape(8.dp))
+            .then(if (loaded) Modifier else Modifier.background(MaterialTheme.colorScheme.surfaceVariant))
             .clickable {
                 if (block.linkUrl != null && !block.linkUrl.contains("/attachments/") &&
                     !block.linkUrl.contains("proxy.php")
@@ -152,58 +192,63 @@ private fun QuoteBlock(
     val navigator = LocalNavigator.current
     var expanded by rememberSaveable { mutableStateOf(false) }
     val long = remember(block) { block.estimatedSize() > 450 }
+    val inner = remember(block, depth) {
+        if (depth >= 2) block.blocks.filter { it !is ContentBlock.Quote } else block.blocks
+    }
     val bg = MaterialTheme.colorScheme.surfaceVariant
-    Row(
+    val bar = MaterialTheme.colorScheme.primary
+    Column(
         Modifier
             .fillMaxWidth()
-            .height(IntrinsicSize.Min)
             .clip(RoundedCornerShape(10.dp))
-            .background(bg),
+            .drawBehind {
+                drawRect(bg)
+                drawRect(bar, size = Size(3.dp.toPx(), size.height))
+            }
+            .padding(start = 13.dp, top = 10.dp, end = 10.dp, bottom = 10.dp),
     ) {
-        Box(Modifier.width(3.dp).fillMaxHeight().background(MaterialTheme.colorScheme.primary))
-        Column(Modifier.padding(10.dp).weight(1f)) {
-            if (block.author != null) {
-                Text(
-                    "${block.author} đã nói:",
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 13.sp,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.clickable(enabled = block.sourcePostId != null) {
-                        navigator.openThread("https://voz.vn/goto/post?id=${block.sourcePostId}")
-                    },
-                )
-                Spacer(Modifier.height(4.dp))
-            }
-            Box(
-                Modifier
-                    .animateContentSize()
-                    .then(if (long && !expanded) Modifier.heightIn(max = 220.dp) else Modifier),
-            ) {
-                PostContent(
-                    blocks = if (depth >= 2) block.blocks.filter { it !is ContentBlock.Quote } else block.blocks,
-                    onImageClick = onImageClick,
-                    textScale = textScale * 0.95f,
-                    depth = depth + 1,
-                )
-                if (long && !expanded) {
-                    Box(
-                        Modifier
-                            .align(Alignment.BottomCenter)
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .background(Brush.verticalGradient(listOf(Color.Transparent, bg))),
-                    )
-                }
-            }
-            if (long) {
-                Text(
-                    if (expanded) "Thu gọn" else "Xem thêm",
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 13.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 6.dp).clickable { expanded = !expanded },
+        if (block.author != null) {
+            Text(
+                "${block.author} đã nói:",
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 13.sp,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.clickable(enabled = block.sourcePostId != null) {
+                    navigator.openThread("https://voz.vn/goto/post?id=${block.sourcePostId}")
+                },
+            )
+            Spacer(Modifier.height(4.dp))
+        }
+        Box(
+            if (!long) Modifier
+            else Modifier
+                .animateContentSize()
+                .then(if (!expanded) Modifier.heightIn(max = 220.dp).clipToBounds() else Modifier),
+        ) {
+            PostContent(
+                blocks = inner,
+                onImageClick = onImageClick,
+                textScale = textScale * 0.95f,
+                depth = depth + 1,
+            )
+            if (long && !expanded) {
+                Box(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .background(Brush.verticalGradient(listOf(Color.Transparent, bg))),
                 )
             }
+        }
+        if (long) {
+            Text(
+                if (expanded) "Thu gọn" else "Xem thêm",
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 13.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 6.dp).clickable { expanded = !expanded },
+            )
         }
     }
 }

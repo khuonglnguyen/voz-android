@@ -53,3 +53,14 @@ app/src/main/java/com/vozreader/app/
     ├── verify/    WebView vượt Cloudflare
     └── components/ card, nội dung bài, avatar...
 ```
+
+## Build bản release
+
+```bash
+./gradlew assembleRelease
+# APK: app/build/outputs/apk/release/app-release.apk
+```
+
+Bản release được ký bằng `keystore/voz-release.jks`, thông tin ký nằm trong `keystore.properties` (cả hai đã gitignore).
+Phải sao lưu 2 file này: mất keystore thì không thể phát hành bản cập nhật đè lên bản đã cài.
+Nếu không có `keystore.properties`, bản build sẽ ký tạm bằng debug key.

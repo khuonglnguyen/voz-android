@@ -62,6 +62,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -79,7 +81,8 @@ import com.vozreader.app.ui.components.Avatar
 import com.vozreader.app.ui.components.ErrorView
 import com.vozreader.app.ui.components.FeedDivider
 import com.vozreader.app.ui.components.LoadingBox
-import com.vozreader.app.ui.components.PostContent
+import com.vozreader.app.ui.components.ContentBlockView
+import com.vozreader.app.ui.components.contentType
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -96,13 +99,25 @@ fun ThreadScreen(url: String, initialPage: Int?) {
     var menuOpen by remember { mutableStateOf(false) }
 
     // Tải xong trang mới: cuộn tới post được nhắc (nếu có), không thì lên đầu.
+    // Mỗi bài được tách thành nhiều item nhỏ (đầu bài, từng đoạn/ảnh, reaction) để LazyColumn
+    // chỉ dựng phần đang hiện trên màn hình, thay vì dựng nguyên một bài dài trong một khung hình.
+    val rows = remember(page) { page?.let(::buildRows).orEmpty() }
+
     LaunchedEffect(state.loadId) {
         val p = page ?: return@LaunchedEffect
-        val idx = p.targetPostId?.let { id -> p.posts.indexOfFirst { it.id == id } } ?: -1
+        val idx = p.targetPostId?.let { id ->
+            rows.indexOfFirst { it is PostRow.Header && it.post.id == id }
+        } ?: -1
         listState.scrollToItem(if (idx >= 0) idx + 1 else 0)
     }
 
     val images = remember(page) { page?.posts?.flatMap { collectImages(it.blocks) }.orEmpty() }
+    val onImageClick: (String) -> Unit = remember(images, navigator) {
+        { clicked ->
+            val start = images.indexOf(clicked).coerceAtLeast(0)
+            navigator.openImages(images.ifEmpty { listOf(clicked) }, start)
+        }
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -201,7 +216,7 @@ fun ThreadScreen(url: String, initialPage: Int?) {
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
-                        item(key = "header") {
+                        item(key = "header", contentType = "thread-header") {
                             ThreadHeader(page) {
                                 page.forumUrl?.let { navigator.openForum(it, page.forumName.orEmpty()) }
                             }
@@ -210,17 +225,23 @@ fun ThreadScreen(url: String, initialPage: Int?) {
                         if (state.error != null) {
                             item(key = "error") { ErrorView(state.error!!, onRetry = vm::retry, compact = true) }
                         }
-                        items(page.posts, key = { it.id }) { post ->
-                            PostCard(
-                                post = post,
-                                highlighted = post.id == page.targetPostId,
-                                textScale = textScale,
-                                onImageClick = { clicked ->
-                                    val start = images.indexOf(clicked).coerceAtLeast(0)
-                                    navigator.openImages(images.ifEmpty { listOf(clicked) }, start)
-                                },
-                            )
-                            FeedDivider()
+                        items(rows, key = { it.key }, contentType = { it.contentType }) { row ->
+                            val bg = if (row.post.id == page.targetPostId) {
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+                                    .compositeOver(MaterialTheme.colorScheme.surface)
+                            } else MaterialTheme.colorScheme.surface
+                            when (row) {
+                                is PostRow.Header -> PostHeader(row.post, bg)
+                                is PostRow.Block -> Box(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .background(bg)
+                                        .padding(start = 12.dp, end = 12.dp, top = if (row.first) 0.dp else 8.dp),
+                                ) {
+                                    ContentBlockView(row.block, onImageClick, textScale)
+                                }
+                                is PostRow.Footer -> PostFooter(row.post, bg)
+                            }
                         }
                         if (page.page < page.totalPages) {
                             item(key = "next") {
@@ -286,70 +307,94 @@ private fun ThreadHeader(page: ThreadPage, onForumClick: () -> Unit) {
     }
 }
 
-/** Một bài viết hiển thị như một post trên Facebook. */
+/** Các dòng (item) của một bài viết sau khi tách. */
+private sealed interface PostRow {
+    val post: Post
+    val key: String
+    val contentType: String
+
+    class Header(override val post: Post) : PostRow {
+        override val key = post.id
+        override val contentType = "post-header"
+    }
+
+    class Block(override val post: Post, val index: Int, val block: ContentBlock) : PostRow {
+        val first get() = index == 0
+        override val key = "${post.id}#$index"
+        override val contentType = block.contentType()
+    }
+
+    class Footer(override val post: Post) : PostRow {
+        override val key = "${post.id}#end"
+        override val contentType = if (post.reactionText != null) "post-footer-r" else "post-footer"
+    }
+}
+
+private fun buildRows(page: ThreadPage): List<PostRow> = buildList {
+    for (post in page.posts) {
+        add(PostRow.Header(post))
+        post.blocks.forEachIndexed { i, b -> add(PostRow.Block(post, i, b)) }
+        add(PostRow.Footer(post))
+    }
+}
+
+/** Đầu bài: avatar, tên, chức danh, thời gian, số thứ tự. */
 @Composable
-private fun PostCard(
-    post: Post,
-    highlighted: Boolean,
-    textScale: Float,
-    onImageClick: (String) -> Unit,
-) {
-    Surface(
-        color = if (highlighted) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
-        else MaterialTheme.colorScheme.surface,
-    ) {
-        Column(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
-            Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Avatar(post.authorAvatar, post.authorName, 40.dp)
-                Spacer(Modifier.width(8.dp))
-                Column(Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            post.authorName,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 15.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
-                        if (post.isThreadStarter) {
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                "Thớt",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .background(MaterialTheme.colorScheme.primaryContainer)
-                                    .padding(horizontal = 6.dp, vertical = 1.dp),
-                            )
-                        }
-                    }
+private fun PostHeader(post: Post, bg: Color) {
+    Column(Modifier.fillMaxWidth().background(bg).padding(top = 12.dp, bottom = 10.dp)) {
+        Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Avatar(post.authorAvatar, post.authorName, 40.dp)
+            Spacer(Modifier.width(8.dp))
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        listOfNotNull(post.authorTitle, post.time).joinToString(" · "),
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        post.authorName,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 15.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
                     )
+                    if (post.isThreadStarter) {
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            "Thớt",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(MaterialTheme.colorScheme.primaryContainer)
+                                .padding(horizontal = 6.dp, vertical = 1.dp),
+                        )
+                    }
                 }
-                if (post.number != null) {
-                    Text(post.number, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+                Text(
+                    listOfNotNull(post.authorTitle, post.time).joinToString(" · "),
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
-            Spacer(Modifier.size(10.dp))
-            PostContent(
-                blocks = post.blocks,
-                onImageClick = onImageClick,
-                textScale = textScale,
-                modifier = Modifier.padding(horizontal = 12.dp),
-            )
+            if (post.number != null) {
+                Text(post.number, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+/** Cuối bài: dòng reaction (nếu có), khoảng trống và dải xám ngăn cách. */
+@Composable
+private fun PostFooter(post: Post, bg: Color) {
+    Column(Modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth().background(bg).padding(bottom = 12.dp)) {
             if (post.reactionText != null) {
                 Spacer(Modifier.size(10.dp))
                 ReactionsRow(post.reactionIcons, post.reactionText)
             }
         }
+        FeedDivider()
     }
 }
 

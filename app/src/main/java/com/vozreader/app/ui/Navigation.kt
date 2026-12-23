@@ -4,6 +4,9 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.animation.AnimatedContentTransitionScope.SlideDirection
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -101,6 +104,8 @@ object VerificationBus {
     fun notifyPassed() { _passed.value++ }
 }
 
+private fun <T> navTween() = tween<T>(durationMillis = 250, easing = FastOutSlowInEasing)
+
 @Composable
 fun VozNavHost(pendingLink: String?, onLinkConsumed: () -> Unit) {
     val nav = rememberNavController()
@@ -120,7 +125,16 @@ fun VozNavHost(pendingLink: String?, onLinkConsumed: () -> Unit) {
     }
 
     CompositionLocalProvider(LocalNavigator provides navigator, LocalUriHandler provides uriHandler) {
-        NavHost(navController = nav, startDestination = "main") {
+        // Mặc định Navigation dùng hiệu ứng mờ dần 700ms, cảm giác rất ì.
+        // Đổi sang trượt ngang 250ms như ứng dụng Facebook.
+        NavHost(
+            navController = nav,
+            startDestination = "main",
+            enterTransition = { slideIntoContainer(SlideDirection.Start, navTween()) },
+            exitTransition = { slideOutOfContainer(SlideDirection.Start, navTween()) { it / 4 } },
+            popEnterTransition = { slideIntoContainer(SlideDirection.End, navTween()) { it / 4 } },
+            popExitTransition = { slideOutOfContainer(SlideDirection.End, navTween()) },
+        ) {
             composable("main") { MainScreen() }
             composable(
                 "forum?url={url}&title={title}",

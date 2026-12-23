@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -16,17 +18,29 @@ android {
         applicationId = "com.vozreader.app"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.0.1"
     }
+
+    // Đọc thông tin ký từ keystore.properties (ở thư mục gốc, không commit).
+    val keystorePropsFile = rootProject.file("keystore.properties")
+    val releaseSigning = if (keystorePropsFile.exists()) {
+        val props = Properties().apply { keystorePropsFile.inputStream().use { load(it) } }
+        signingConfigs.create("release") {
+            storeFile = rootProject.file(props.getProperty("storeFile"))
+            storePassword = props.getProperty("storePassword")
+            keyAlias = props.getProperty("keyAlias")
+            keyPassword = props.getProperty("keyPassword")
+        }
+    } else null
 
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // Ký tạm bằng debug key để cài thử được ngay; thay bằng keystore của bạn khi phát hành.
-            signingConfig = signingConfigs.getByName("debug")
+            // Không có keystore.properties thì ký tạm bằng debug key.
+            signingConfig = releaseSigning ?: signingConfigs.getByName("debug")
         }
     }
 

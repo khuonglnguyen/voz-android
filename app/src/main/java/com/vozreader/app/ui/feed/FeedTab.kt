@@ -135,7 +135,7 @@ fun ThreadFeed(
             }
             if (state.items.isNotEmpty()) {
                 when {
-                    state.isLoading -> item { FooterLoading() }
+                    state.isLoading -> item(contentType = "loading") { FooterLoading() }
                     state.error != null -> item {
                         ErrorView(state.error!!, onRetry = list::retry, compact = true)
                     }

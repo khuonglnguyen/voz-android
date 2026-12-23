@@ -1,0 +1,14 @@
+# Baseline profile: các lớp/hàm được Android biên dịch sẵn (AOT) khi cài app,
+# để lần đầu cuộn feed/thread không phải chạy chế độ thông dịch/JIT.
+# Compose, Material3, Navigation... đã tự kèm profile riêng; ở đây thêm code của app
+# và các thư viện dùng khi tải/bóc tách trang (Jsoup, Coil, OkHttp).
+HSPLcom/vozreader/app/**->**(**)**
+Lcom/vozreader/app/**;
+HSPLorg/jsoup/**->**(**)**
+Lorg/jsoup/**;
+HSPLcoil3/**->**(**)**
+Lcoil3/**;
+HSPLokhttp3/**->**(**)**
+Lokhttp3/**;
+HSPLokio/**->**(**)**
+Lokio/**;
