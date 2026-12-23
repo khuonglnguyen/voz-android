@@ -16,12 +16,15 @@ import com.vozreader.app.data.local.AppDatabase
 import com.vozreader.app.data.local.Settings
 import com.vozreader.app.data.net.VozClient
 import com.vozreader.app.data.repo.VozRepository
+import com.vozreader.app.data.update.AppUpdater
 
 class VozApp : Application(), SingletonImageLoader.Factory {
 
     lateinit var repository: VozRepository
         private set
     lateinit var settings: Settings
+        private set
+    lateinit var updater: AppUpdater
         private set
 
     override fun onCreate() {
@@ -30,6 +33,7 @@ class VozApp : Application(), SingletonImageLoader.Factory {
         VozClient.init(this)
         settings = Settings(this)
         repository = VozRepository(AppDatabase.create(this).bookmarks())
+        updater = AppUpdater(this)
     }
 
     // Coil dùng chung OkHttp (cùng User-Agent và cookie) để tải được ảnh qua proxy của voz.

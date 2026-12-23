@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.vozreader.app.ui.VozNavHost
 import com.vozreader.app.ui.theme.VozTheme
+import com.vozreader.app.ui.update.UpdateDialog
 
 class MainActivity : ComponentActivity() {
 
@@ -21,6 +22,8 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         if (savedInstanceState == null) pendingLink.value = intent?.dataString
         val settings = VozApp.instance.settings
+        // Bản debug ký khoá khác nên không cài đè được bản release: chỉ tự kiểm tra ở bản release.
+        if (savedInstanceState == null && !BuildConfig.DEBUG) VozApp.instance.updater.check(manual = false)
         setContent {
             val theme by settings.theme.collectAsStateWithLifecycle()
             VozTheme(theme) {
@@ -28,6 +31,7 @@ class MainActivity : ComponentActivity() {
                     pendingLink = pendingLink.value,
                     onLinkConsumed = { pendingLink.value = null },
                 )
+                UpdateDialog()
             }
         }
     }

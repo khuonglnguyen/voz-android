@@ -29,6 +29,8 @@ VOZ_FIXTURES=/path/to/fixtures ./gradlew testDebugUnitTest
 
 Release signing reads `keystore.properties` + `keystore/voz-release.jks` at the repo root (both gitignored, never commit them). Without `keystore.properties`, release falls back to the debug key. Bump `versionCode`/`versionName` in `app/build.gradle.kts` for releases; built APKs are kept in `dist/` (gitignored).
 
+**In-app updates (no Play Store):** releases are published with `scripts/release.sh "notes"` (bump the version first). It builds the signed release APK and uploads it plus `update.json` (`versionCode`, `versionName`, `url`, `notes`) as assets of a GitHub Release on this (public) repo, `khuonglnguyen/voz-android`; the tag `vX.Y.Z` is created on the remote default branch. The app reads `BuildConfig.UPDATE_URL` (`.../releases/latest/download/update.json`), and `data/update/AppUpdater.kt` compares `versionCode`, downloads the APK into `cacheDir/updates/` and opens the system installer via a `FileProvider` (`REQUEST_INSTALL_PACKAGES`). `ui/update/UpdateDialog.kt` sits at the root in `MainActivity`; release builds check silently on launch, Menu has a manual check. Updates only install if signed with the same key as the installed APK.
+
 ## Architecture
 
 No DI framework. `VozApp` (Application) builds singletons in `onCreate` and exposes them via `VozApp.instance.repository` / `.settings`; ViewModels grab them directly. ViewModels with arguments are created with `viewModel(key = ...) { FooViewModel(args) }` inside the screen composable.

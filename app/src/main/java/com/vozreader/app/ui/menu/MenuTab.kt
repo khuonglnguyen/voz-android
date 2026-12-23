@@ -19,6 +19,7 @@ import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.CleaningServices
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -44,6 +45,7 @@ import com.vozreader.app.VozApp
 import com.vozreader.app.data.local.ThemeMode
 import com.vozreader.app.data.net.VOZ_BASE
 import com.vozreader.app.data.net.VozClient
+import com.vozreader.app.data.update.UpdateState
 import com.vozreader.app.ui.LocalNavigator
 import com.vozreader.app.ui.components.Avatar
 import kotlinx.coroutines.Dispatchers
@@ -58,6 +60,8 @@ fun MenuTab() {
     val scope = rememberCoroutineScope()
     val theme by settings.theme.collectAsStateWithLifecycle()
     val textScale by settings.textScale.collectAsStateWithLifecycle()
+    val updater = VozApp.instance.updater
+    val updateState by updater.state.collectAsStateWithLifecycle()
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp),
@@ -110,6 +114,13 @@ fun MenuTab() {
 
         SectionTitle(Icons.Outlined.Info, "Khác")
         MenuCard {
+            MenuItem(
+                Icons.Outlined.SystemUpdate,
+                if (updateState == UpdateState.Checking) "Đang kiểm tra cập nhật…"
+                else "Kiểm tra cập nhật (đang dùng ${BuildConfig.VERSION_NAME})",
+            ) {
+                updater.check(manual = true)
+            }
             MenuItem(Icons.Outlined.CleaningServices, "Xoá bộ nhớ đệm") {
                 scope.launch {
                     withContext(Dispatchers.IO) {
