@@ -1,0 +1,49 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## What this is
+
+Voz Reader: an unofficial Android app (Kotlin + Jetpack Compose, single `:app` module) for reading voz.vn (a XenForo forum) as a guest. Voz has no public API, so the app **downloads HTML pages and scrapes them with Jsoup**. When voz changes its web markup, the fix is usually in `data/parser/`.
+
+Code comments, UI strings, README and commit messages are in Vietnamese; keep new ones in Vietnamese to match.
+
+## Commands
+
+Requires JDK 17+ and Android SDK (compileSdk 37, minSdk 26).
+
+```bash
+./gradlew assembleDebug                 # app/build/outputs/apk/debug/app-debug.apk
+./gradlew installDebug                  # install on connected device
+./gradlew assembleRelease               # minified + resource-shrunk, signed (see below)
+./gradlew testDebugUnitTest             # JVM unit tests
+./gradlew testDebugUnitTest --tests "com.vozreader.app.data.parser.VozParserTest.thread"   # single test
+./gradlew lintDebug
+```
+
+The only tests (`VozParserTest`) run the parsers against **real saved voz HTML** and are skipped (JUnit `assume`) unless `VOZ_FIXTURES` points to a directory containing `home.html`, `forum.html`, `feed.html`, `thread.html` (saved with curl). `app/build.gradle.kts` forwards that env var into the test JVM:
+
+```bash
+VOZ_FIXTURES=/path/to/fixtures ./gradlew testDebugUnitTest
+```
+
+Release signing reads `keystore.properties` + `keystore/voz-release.jks` at the repo root (both gitignored, never commit them). Without `keystore.properties`, release falls back to the debug key. Bump `versionCode`/`versionName` in `app/build.gradle.kts` for releases; built APKs are kept in `dist/` (gitignored).
+
+## Architecture
+
+No DI framework. `VozApp` (Application) builds singletons in `onCreate` and exposes them via `VozApp.instance.repository` / `.settings`; ViewModels grab them directly. ViewModels with arguments are created with `viewModel(key = ...) { FooViewModel(args) }` inside the screen composable.
+
+**Data flow:** `VozClient.fetch(url)` → Jsoup `Document` → `VozParser` / `ContentParser` (run on `Dispatchers.Default` via `VozRepository.parse`) → immutable models in `data/model/Models.kt` → ViewModel `StateFlow` → Compose.
+
+- `data/net/VozClient.kt`: single shared `OkHttpClient`. Its `CookieJar` is backed by the **WebView `CookieManager`**, and the User-Agent is the WebView's default UA (with `; wv` stripped) because Cloudflare's `cf_clearance` cookie is tied to the UA. Coil's image loader (in `VozApp`) reuses this same client so images load with the same cookies/UA. `fetch` throws `CloudflareChallengeException` on a CF challenge and `VozException` for XenForo error/login templates (which can come back as HTTP 200).
+- **Cloudflare flow:** UI shows an error with a verify action → `VerifyScreen` (WebView) passes the challenge → `VerificationBus.notifyPassed()` → ViewModels collecting `VerificationBus.passed` auto-retry anything that failed with `CloudflareChallengeException` (`BookmarkAwareViewModel.retryAfterVerification`, `ThreadViewModel.init`).
+- `data/repo/VozRepository.kt`: owns all URL construction and voz pagination conventions (`page-N` path suffix for forums/threads/whats-new, `?page=N` for `/feeds/*`, search uses the redirected `/search/<id>/` URL for pages > 1). `stripPage` / `threadBase` normalize URLs. `FeedKind` enumerates feed tabs.
+- `data/parser/VozParser.kt`: page-level scraping (forum list, thread list used for forums **and** feeds, thread posts, search, page nav). `ContentParser.kt`: turns a post's `bbWrapper` HTML into a list of `ContentBlock`s (Text with `AnnotatedString` + inline smilies, Image, Quote, Spoiler, Code, Video, LinkCard...) that `ui/components/PostContent.kt` renders natively in Compose (no WebView for posts).
+- `data/local/`: Room DB (`AppDatabase`, only the `bookmarks` table, manual `Migration` objects, `exportSchema = false`) and `Settings` (SharedPreferences exposed as `StateFlow`). Adding a column means bumping the DB version and adding a migration.
+
+**UI layer:**
+- `ui/Navigation.kt`: string-route Navigation Compose. `AppNavigator` is provided via `LocalNavigator` and also replaces `LocalUriHandler`, so any link click routes through `openUrl` (voz `/t/`, `/goto/`, `/p/` → thread screen, `/f/`, `/s/` → forum screen, others → external browser). Image lists are passed to the viewer through the `Gallery` object, not route args. Deep links from other apps arrive via `MainActivity.pendingLink`.
+- `ui/PagedList.kt`: generic infinite-scroll loader (`PagedList` + `ListState`) with dedup by key; used by feed/forum/search ViewModels.
+- `ui/thread/`: the thread screen flattens each page's posts into LazyColumn rows (post header / one row per `ContentBlock` / footer) with stable string keys like `"<postId>#<index>"`. Those keys are what `ReadAnchor(key, offset)` stores to restore scroll position: on reload, and for bookmarked threads (`saveReadPosition` is called on `ON_STOP`/dispose, written via the repository's own `writeScope` so it survives ViewModel cancellation). Changing row keys breaks saved read positions.
+
+**Performance:** models are `@Immutable` and LazyColumn items set `contentType` for scroll performance. `app/src/main/baseline-prof.txt` AOT-compiles app code plus Jsoup/Coil/OkHttp. R8 is on for release; keep rules in `app/proguard-rules.pro`.
