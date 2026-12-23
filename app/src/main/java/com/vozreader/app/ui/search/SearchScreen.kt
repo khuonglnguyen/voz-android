@@ -63,7 +63,7 @@ import com.vozreader.app.ui.components.Avatar
 import com.vozreader.app.ui.components.ErrorView
 import com.vozreader.app.ui.components.FooterLoading
 import com.vozreader.app.ui.components.InfiniteScrollEffect
-import com.vozreader.app.ui.components.LoadingBox
+import com.vozreader.app.ui.components.ListRowSkeleton
 import com.vozreader.app.ui.feed.BookmarkAwareViewModel
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
@@ -183,7 +183,9 @@ private fun SearchResults(list: PagedList<ThreadSummary>, query: String) {
     }
 
     when {
-        state.isInitialLoading -> LoadingBox()
+        state.isInitialLoading -> Column(Modifier.fillMaxSize()) {
+            repeat(8) { ListRowSkeleton(rounded = false) }
+        }
         state.items.isEmpty() && state.error != null ->
             ErrorView(state.error!!, onRetry = list::retry, extraAction = googleFallback)
         state.items.isEmpty() && state.page > 0 -> Text(

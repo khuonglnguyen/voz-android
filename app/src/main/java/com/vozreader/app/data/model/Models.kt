@@ -98,6 +98,10 @@ data class Post(
     val reactionIcons: List<String>,
     val reactionText: String?,
     val isThreadStarter: Boolean,
+    /** Trang cá nhân người viết (/u/...). */
+    val authorUrl: String? = null,
+    /** Link tới đúng bài này. */
+    val permalink: String? = null,
 )
 
 /** Nội dung bài viết sau khi bóc tách HTML, để vẽ bằng Compose thay vì WebView. */

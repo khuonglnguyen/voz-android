@@ -43,7 +43,7 @@ import com.vozreader.app.ui.LocalNavigator
 import com.vozreader.app.ui.VerificationBus
 import com.vozreader.app.ui.components.ErrorView
 import com.vozreader.app.ui.components.FeedDivider
-import com.vozreader.app.ui.components.LoadingBox
+import com.vozreader.app.ui.components.ListRowSkeleton
 import com.vozreader.app.ui.components.ScrollToTopEffect
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -97,7 +97,9 @@ fun ForumsTab(vm: ForumsViewModel = viewModel()) {
     ScrollToTopEffect(listState)
 
     when {
-        state.categories.isEmpty() && state.loading -> LoadingBox()
+        state.categories.isEmpty() && state.loading -> Column(Modifier.fillMaxSize()) {
+            repeat(10) { ListRowSkeleton() }
+        }
         state.categories.isEmpty() && state.error != null -> ErrorView(state.error!!, onRetry = vm::load)
         else -> PullToRefreshBox(
             isRefreshing = state.loading,

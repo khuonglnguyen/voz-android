@@ -32,7 +32,8 @@ class VozApp : Application(), SingletonImageLoader.Factory {
         instance = this
         VozClient.init(this)
         settings = Settings(this)
-        repository = VozRepository(AppDatabase.create(this).bookmarks())
+        val db = AppDatabase.create(this)
+        repository = VozRepository(db.bookmarks(), db.history())
         updater = AppUpdater(this)
     }
 

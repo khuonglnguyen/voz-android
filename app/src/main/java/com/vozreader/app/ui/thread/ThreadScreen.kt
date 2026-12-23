@@ -3,9 +3,11 @@ package com.vozreader.app.ui.thread
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -53,6 +55,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -67,9 +70,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -86,7 +96,9 @@ import com.vozreader.app.ui.LocalNavigator
 import com.vozreader.app.ui.components.Avatar
 import com.vozreader.app.ui.components.ErrorView
 import com.vozreader.app.ui.components.FeedDivider
-import com.vozreader.app.ui.components.LoadingBox
+import com.vozreader.app.ui.components.LocalExpandTopBar
+import com.vozreader.app.ui.components.ScrollFab
+import com.vozreader.app.ui.components.ThreadSkeleton
 import com.vozreader.app.ui.components.ContentBlockView
 import com.vozreader.app.ui.components.contentType
 import kotlin.math.roundToInt
@@ -103,6 +115,22 @@ fun ThreadScreen(url: String, initialPage: Int?, resumeAt: ReadAnchor? = null) {
     val listState = rememberLazyListState()
     var showPicker by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
+    /** Bài đang mở menu nhấn giữ / bài đang mở hộp chọn văn bản. */
+    var actionPost by remember { mutableStateOf<Post?>(null) }
+    var selectPost by remember { mutableStateOf<Post?>(null) }
+    val haptic = LocalHapticFeedback.current
+    val onLongPress: (Post) -> Unit = remember(haptic) {
+        { post ->
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            actionPost = post
+        }
+    }
+    // Cuộn xuống thì thanh tiêu đề và thanh chuyển trang trượt đi, cuộn lên là hiện lại.
+    val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior()
+    val expandBars: () -> Unit = remember(scrollBehavior) { { scrollBehavior.state.heightOffset = 0f } }
+    /** Chiều cao thanh chuyển trang (px), để chừa chỗ cuối danh sách và trượt nó theo thanh trên. */
+    var pageBarHeight by remember { mutableIntStateOf(0) }
+    val showPageBar = page != null && page.totalPages > 1
 
     // Tải xong trang mới: cuộn tới post được nhắc (nếu có), không thì lên đầu.
     // Mỗi bài được tách thành nhiều item nhỏ (đầu bài, từng đoạn/ảnh, reaction) để LazyColumn
@@ -133,6 +161,8 @@ fun ThreadScreen(url: String, initialPage: Int?, resumeAt: ReadAnchor? = null) {
             targetIdx != null -> listState.scrollToItem(targetIdx)
             else -> listState.scrollToItem(0)
         }
+        // Sang trang mới thì hiện lại các thanh (cuộn bằng code không làm chúng tự hiện).
+        expandBars()
     }
 
     // Ghi chỗ đang đọc khi rời màn hình hoặc app xuống nền, không ghi trong lúc cuộn cho đỡ tốn.
@@ -157,10 +187,12 @@ fun ThreadScreen(url: String, initialPage: Int?, resumeAt: ReadAnchor? = null) {
     }
 
     Scaffold(
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             Column {
                 TopAppBar(
+                    scrollBehavior = scrollBehavior,
                     title = {
                         Column {
                             Text(
@@ -224,35 +256,36 @@ fun ThreadScreen(url: String, initialPage: Int?, resumeAt: ReadAnchor? = null) {
                             }
                         }
                     },
-                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        scrolledContainerColor = MaterialTheme.colorScheme.surface,
+                    ),
                 )
                 if (state.loading && page != null) {
                     LinearProgressIndicator(Modifier.fillMaxWidth())
                 }
             }
         },
-        bottomBar = {
-            if (page != null && page.totalPages > 1) {
-                PageBar(
-                    page = page.page,
-                    total = page.totalPages,
-                    enabled = !state.loading,
-                    onGo = vm::goToPage,
-                    onPick = { showPicker = true },
-                )
-            }
-        },
     ) { padding ->
-        Box(Modifier.padding(padding).fillMaxSize()) {
+        // Thanh chuyển trang nằm đè lên danh sách (không dùng bottomBar của Scaffold) để trượt đi được
+        // mà không để lại khoảng trống; danh sách chừa đủ chỗ ở cuối để bài cuối không bị che.
+        val navBottom = padding.calculateBottomPadding()
+        val density = LocalDensity.current
+        val listBottom = if (showPageBar) with(density) { pageBarHeight.toDp() } else navBottom
+        Box(Modifier.padding(top = padding.calculateTopPadding()).fillMaxSize()) {
             when {
-                page == null && state.loading -> LoadingBox()
+                page == null && state.loading -> ThreadSkeleton(Modifier.fillMaxSize())
                 page == null && state.error != null -> ErrorView(state.error!!, onRetry = vm::retry)
                 page != null -> PullToRefreshBox(
                     isRefreshing = false,
                     onRefresh = { vm.refresh(listState.readAnchor()) },
                     modifier = Modifier.fillMaxSize(),
                 ) {
-                    LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
+                    LazyColumn(
+                        state = listState,
+                        contentPadding = PaddingValues(bottom = listBottom),
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
                         item(key = "header", contentType = "thread-header") {
                             ThreadHeader(page) {
                                 page.forumUrl?.let { navigator.openForum(it, page.forumName.orEmpty()) }
@@ -267,17 +300,22 @@ fun ThreadScreen(url: String, initialPage: Int?, resumeAt: ReadAnchor? = null) {
                                 MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
                                     .compositeOver(MaterialTheme.colorScheme.surface)
                             } else MaterialTheme.colorScheme.surface
+                            // Nhấn giữ chỗ nào trong bài cũng mở menu của bài đó.
+                            val press = Modifier.pointerInput(row.post) {
+                                detectTapGestures(onLongPress = { onLongPress(row.post) })
+                            }
                             when (row) {
-                                is PostRow.Header -> PostHeader(row.post, bg)
+                                is PostRow.Header -> PostHeader(row.post, bg, press) { actionPost = row.post }
                                 is PostRow.Block -> Box(
                                     Modifier
                                         .fillMaxWidth()
                                         .background(bg)
+                                        .then(press)
                                         .padding(start = 12.dp, end = 12.dp, top = if (row.first) 0.dp else 8.dp),
                                 ) {
                                     ContentBlockView(row.block, onImageClick, textScale)
                                 }
-                                is PostRow.Footer -> PostFooter(row.post, bg)
+                                is PostRow.Footer -> PostFooter(row.post, bg, press)
                             }
                         }
                         if (page.page < page.totalPages) {
@@ -291,8 +329,50 @@ fun ThreadScreen(url: String, initialPage: Int?, resumeAt: ReadAnchor? = null) {
                     }
                 }
             }
+
+            // Nút nổi và thanh chuyển trang, cùng trượt xuống theo mức thanh trên đã ẩn.
+            Column(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .offset {
+                        val h = if (showPageBar) pageBarHeight else 0
+                        IntOffset(0, (h * scrollBehavior.state.collapsedFraction).roundToInt())
+                    },
+                horizontalAlignment = Alignment.End,
+            ) {
+                if (page != null) {
+                    CompositionLocalProvider(LocalExpandTopBar provides expandBars) {
+                        ScrollFab(
+                            listState,
+                            Modifier.padding(end = 16.dp, bottom = if (showPageBar) 12.dp else navBottom + 16.dp),
+                            allowDown = true,
+                        )
+                    }
+                }
+                if (page != null && showPageBar) {
+                    PageBar(
+                        page = page.page,
+                        total = page.totalPages,
+                        enabled = !state.loading,
+                        onGo = vm::goToPage,
+                        onPick = { showPicker = true },
+                        modifier = Modifier.onSizeChanged { pageBarHeight = it.height },
+                    )
+                }
+            }
         }
     }
+
+    actionPost?.let { post ->
+        PostActionsSheet(
+            post = post,
+            threadTitle = page?.title.orEmpty(),
+            onSelectText = { selectPost = post },
+            onDismiss = { actionPost = null },
+        )
+    }
+    selectPost?.let { post -> SelectTextDialog(post, onDismiss = { selectPost = null }) }
 
     if (showPicker && page != null) {
         PagePickerDialog(
@@ -384,9 +464,9 @@ private fun buildRows(page: ThreadPage): List<PostRow> = buildList {
 
 /** Đầu bài: avatar, tên, chức danh, thời gian, số thứ tự. */
 @Composable
-private fun PostHeader(post: Post, bg: Color) {
-    Column(Modifier.fillMaxWidth().background(bg).padding(top = 12.dp, bottom = 10.dp)) {
-        Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun PostHeader(post: Post, bg: Color, modifier: Modifier, onMore: () -> Unit) {
+    Column(Modifier.fillMaxWidth().background(bg).then(modifier).padding(top = 12.dp, bottom = 10.dp)) {
+        Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Avatar(post.authorAvatar, post.authorName, 40.dp)
             Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f)) {
@@ -424,15 +504,23 @@ private fun PostHeader(post: Post, bg: Color) {
             if (post.number != null) {
                 Text(post.number, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            IconButton(onClick = onMore, modifier = Modifier.size(40.dp)) {
+                Icon(
+                    Icons.Filled.MoreVert,
+                    "Thao tác với bài viết",
+                    Modifier.size(20.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }
 
 /** Cuối bài: dòng reaction (nếu có), khoảng trống và dải xám ngăn cách. */
 @Composable
-private fun PostFooter(post: Post, bg: Color) {
+private fun PostFooter(post: Post, bg: Color, modifier: Modifier) {
     Column(Modifier.fillMaxWidth()) {
-        Column(Modifier.fillMaxWidth().background(bg).padding(bottom = 12.dp)) {
+        Column(Modifier.fillMaxWidth().background(bg).then(modifier).padding(bottom = 12.dp)) {
             if (post.reactionText != null) {
                 Spacer(Modifier.size(10.dp))
                 ReactionsRow(post.reactionIcons, post.reactionText)
@@ -472,8 +560,15 @@ private fun ReactionsRow(icons: List<String>, text: String) {
 }
 
 @Composable
-private fun PageBar(page: Int, total: Int, enabled: Boolean, onGo: (Int) -> Unit, onPick: () -> Unit) {
-    Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 8.dp) {
+private fun PageBar(
+    page: Int,
+    total: Int,
+    enabled: Boolean,
+    onGo: (Int) -> Unit,
+    onPick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 8.dp, modifier = modifier) {
         Column(Modifier.navigationBarsPadding()) {
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Row(

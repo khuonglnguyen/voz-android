@@ -29,6 +29,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -38,9 +39,32 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.vozreader.app.data.local.HistoryEntity
+import com.vozreader.app.data.local.exactCount
 import com.vozreader.app.data.model.ThreadSummary
 import com.vozreader.app.ui.theme.ReactionDown
 import com.vozreader.app.ui.theme.ReactionUp
+
+/** Trạng thái đọc của một thread trong danh sách, so với lịch sử đọc. */
+@Immutable
+sealed interface ReadState {
+    data object Unread : ReadState
+    data object Read : ReadState
+    /** Đã đọc và có bài mới; [count] null khi không biết chính xác (chỉ biết có trang mới). */
+    data class HasNew(val count: Int?) : ReadState
+}
+
+fun readStateOf(thread: ThreadSummary, h: HistoryEntity?): ReadState {
+    if (h == null) return ReadState.Unread
+    val replies = exactCount(thread.replies)
+    val known = h.knownReplies
+    if (replies != null && known != null) {
+        return if (replies > known) ReadState.HasNew(replies - known) else ReadState.Read
+    }
+    // Số trả lời bị rút gọn (vd "1,2K") hoặc chưa biết: so số trang.
+    val pages = thread.lastPage ?: return ReadState.Read
+    return if (pages > h.totalPages) ReadState.HasNew(null) else ReadState.Read
+}
 
 /** Card kiểu bài đăng Facebook cho một thread trong bảng tin. */
 @Composable
@@ -51,18 +75,22 @@ fun ThreadCard(
     onOpenForum: (() -> Unit)?,
     onToggleSave: () -> Unit,
     onShare: () -> Unit,
+    readState: ReadState = ReadState.Unread,
 ) {
+    // Thread đã đọc và không có gì mới thì làm mờ tiêu đề, như link đã bấm.
+    val dimmed = readState == ReadState.Read
     Surface(color = MaterialTheme.colorScheme.surface) {
         Column(Modifier.fillMaxWidth()) {
             Column(Modifier.clickable(onClick = onOpen).padding(top = 12.dp)) {
                 CardHeader(thread, onOpenForum)
                 Spacer(Modifier.size(8.dp))
-                ThreadTitle(thread, Modifier.padding(horizontal = 12.dp))
+                ThreadTitle(thread, Modifier.padding(horizontal = 12.dp), dimmed = dimmed)
                 thread.preview?.let { p ->
                     if (!p.isLink && !p.text.isNullOrBlank()) {
                         Text(
                             p.text,
                             style = MaterialTheme.typography.bodyMedium,
+                            color = if (dimmed) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified,
                             maxLines = 5,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
@@ -81,7 +109,7 @@ fun ThreadCard(
                     }
                 }
                 Spacer(Modifier.size(10.dp))
-                StatsRow(thread)
+                StatsRow(thread, readState as? ReadState.HasNew)
             }
             HorizontalDivider(
                 Modifier.padding(horizontal = 12.dp),
@@ -159,7 +187,7 @@ private fun CardHeader(thread: ThreadSummary, onOpenForum: (() -> Unit)?) {
 }
 
 @Composable
-fun ThreadTitle(thread: ThreadSummary, modifier: Modifier = Modifier, maxLines: Int = 4) {
+fun ThreadTitle(thread: ThreadSummary, modifier: Modifier = Modifier, maxLines: Int = 4, dimmed: Boolean = false) {
     Row(modifier, verticalAlignment = Alignment.Top) {
         Column {
             if (thread.prefix != null) {
@@ -171,6 +199,7 @@ fun ThreadTitle(thread: ThreadSummary, modifier: Modifier = Modifier, maxLines: 
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 16.sp,
                 lineHeight = 21.sp,
+                color = if (dimmed) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified,
                 maxLines = maxLines,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -231,7 +260,7 @@ fun LinkPreviewBox(imageUrl: String?, siteName: String?, text: String?, title: S
 }
 
 @Composable
-private fun StatsRow(thread: ThreadSummary) {
+private fun StatsRow(thread: ThreadSummary, news: ReadState.HasNew?) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -252,6 +281,19 @@ private fun StatsRow(thread: ThreadSummary) {
             )
         }
         Spacer(Modifier.weight(1f))
+        if (news != null) {
+            Text(
+                news.count?.let { "+$it bài mới" } ?: "Có bài mới",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(MaterialTheme.colorScheme.primaryContainer)
+                    .padding(horizontal = 8.dp, vertical = 2.dp),
+            )
+            Spacer(Modifier.width(8.dp))
+        }
         Text(
             listOfNotNull(
                 thread.replies?.let { "$it bình luận" },

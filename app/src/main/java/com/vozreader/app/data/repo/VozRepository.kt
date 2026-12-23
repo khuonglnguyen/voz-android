@@ -2,16 +2,22 @@ package com.vozreader.app.data.repo
 
 import com.vozreader.app.data.local.BookmarkDao
 import com.vozreader.app.data.local.BookmarkEntity
+import com.vozreader.app.data.local.HistoryDao
+import com.vozreader.app.data.local.HistoryEntity
+import com.vozreader.app.data.local.exactCount
 import com.vozreader.app.data.model.ForumCategory
 import com.vozreader.app.data.model.SearchResultPage
 import com.vozreader.app.data.model.ThreadListPage
 import com.vozreader.app.data.model.ThreadPage
+import com.vozreader.app.data.model.ThreadSummary
 import com.vozreader.app.data.net.VozClient
 import com.vozreader.app.data.parser.VozParser
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.net.URLEncoder
 
@@ -23,7 +29,10 @@ enum class FeedKind(val label: String, val path: String) {
     LATEST("Bài mới", "/whats-new/posts/"),
 }
 
-class VozRepository(private val bookmarkDao: BookmarkDao) {
+class VozRepository(
+    private val bookmarkDao: BookmarkDao,
+    private val historyDao: HistoryDao,
+) {
 
     suspend fun forums(): List<ForumCategory> = parse(VozClient.fetch("/")) { VozParser.parseForums(it) }
 
@@ -70,23 +79,103 @@ class VozRepository(private val bookmarkDao: BookmarkDao) {
     fun isBookmarked(threadId: String) = bookmarkDao.observeIsSaved(threadId)
     suspend fun saveBookmark(item: BookmarkEntity) = bookmarkDao.upsert(item)
     suspend fun removeBookmark(threadId: String) = bookmarkDao.delete(threadId)
-    suspend fun updateProgress(threadId: String, page: Int, total: Int) =
-        bookmarkDao.updateProgress(threadId, page, total)
+
+    // ---------- Lịch sử đọc ----------
+
+    fun history() = historyDao.observeAll()
+    fun removeHistory(threadId: String) = write { historyDao.delete(threadId) }
+    fun restoreHistory(items: List<HistoryEntity>) = write { historyDao.upsertAll(items) }
+    fun clearHistory() = write { historyDao.clear() }
 
     /**
-     * Ghi chỗ đang đọc (chỉ có tác dụng nếu thread đã lưu). Chạy trên scope riêng chứ không phải
-     * viewModelScope, vì lúc back thì ViewModel bị huỷ ngay sau đó và lệnh ghi sẽ bị huỷ theo.
+     * Bấm mở thread từ danh sách: ghi nhận số trả lời đang thấy, để khi quay lại danh sách
+     * thread này hiện là đã đọc và lần sau có bài mới thì biết là bao nhiêu.
      */
-    fun saveReadPosition(threadId: String, page: Int, key: String?, offset: Int) {
-        writeScope.launch { bookmarkDao.updateReadPosition(threadId, page, key, offset) }
+    fun markOpened(t: ThreadSummary) = write {
+        val now = System.currentTimeMillis()
+        val replies = exactCount(t.replies)
+        val pages = t.lastPage ?: 1
+        val old = historyDao.get(t.id)
+        historyDao.upsert(
+            old?.copy(
+                title = t.title,
+                totalPages = maxOf(old.totalPages, pages),
+                knownReplies = replies ?: old.knownReplies,
+                readAt = now,
+            ) ?: HistoryEntity(
+                threadId = t.id,
+                title = t.title,
+                url = threadBase(t.url),
+                forumName = t.forumName,
+                authorName = t.authorName,
+                authorAvatar = t.authorAvatar,
+                lastPage = 1,
+                totalPages = pages,
+                lastReadKey = null,
+                lastReadOffset = 0,
+                knownReplies = replies,
+                readAt = now,
+            ),
+        )
+        historyDao.trim(HISTORY_LIMIT)
+    }
+
+    /** Tải xong một trang thread: cập nhật lịch sử, và trang đang đọc nếu thread đã lưu. */
+    fun recordVisit(p: ThreadPage) {
+        val id = p.threadId ?: return
+        write {
+            bookmarkDao.updateProgress(id, p.page, p.totalPages)
+            val now = System.currentTimeMillis()
+            // Chỉ ở trang cuối mới biết chính xác tổng số bài (số thứ tự bài cuối cùng).
+            val known = if (p.page >= p.totalPages) {
+                p.posts.mapNotNull { exactCount(it.number) }.maxOrNull()?.minus(1)?.coerceAtLeast(0)
+            } else null
+            val first = p.posts.firstOrNull()?.takeIf { p.page == 1 }
+            val old = historyDao.get(id)
+            val samePage = old?.lastPage == p.page
+            historyDao.upsert(
+                HistoryEntity(
+                    threadId = id,
+                    title = p.title,
+                    url = p.url,
+                    forumName = p.forumName ?: old?.forumName,
+                    authorName = first?.authorName ?: old?.authorName,
+                    authorAvatar = first?.authorAvatar ?: old?.authorAvatar,
+                    lastPage = p.page,
+                    totalPages = p.totalPages,
+                    // Mốc đọc chỉ đúng với trang đã ghi nó.
+                    lastReadKey = if (samePage) old.lastReadKey else null,
+                    lastReadOffset = if (samePage) old.lastReadOffset else 0,
+                    knownReplies = known ?: old?.knownReplies,
+                    readAt = now,
+                ),
+            )
+            historyDao.trim(HISTORY_LIMIT)
+        }
+    }
+
+    /**
+     * Ghi chỗ đang đọc vào lịch sử, và vào bookmark nếu thread đã lưu. Chạy trên scope riêng chứ
+     * không phải viewModelScope, vì lúc back thì ViewModel bị huỷ ngay sau đó và lệnh ghi sẽ bị huỷ theo.
+     */
+    fun saveReadPosition(threadId: String, page: Int, key: String?, offset: Int) = write {
+        bookmarkDao.updateReadPosition(threadId, page, key, offset)
+        historyDao.updateReadPosition(threadId, page, key, offset, System.currentTimeMillis())
     }
 
     private val writeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    /** Các lệnh ghi chạy lần lượt đúng thứ tự gọi (Mutex xếp hàng theo thứ tự), không đè lên nhau. */
+    private val writeLock = Mutex()
+
+    private fun write(block: suspend () -> Unit) {
+        writeScope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { writeLock.withLock { block() } }
+    }
 
     private suspend fun <T> parse(doc: org.jsoup.nodes.Document, block: (org.jsoup.nodes.Document) -> T): T =
         withContext(Dispatchers.Default) { block(doc) }
 
     companion object {
+        private const val HISTORY_LIMIT = 500
         private val PAGE_SUFFIX = Regex("""page-\d+/?$""")
         private val THREAD_TAIL = Regex("""(page-\d+|post-\d+|latest|unread)/?$""")
 

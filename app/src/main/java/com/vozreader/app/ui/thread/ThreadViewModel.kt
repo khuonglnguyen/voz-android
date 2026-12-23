@@ -90,21 +90,18 @@ class ThreadViewModel(
                 .onSuccess { p ->
                     _state.update { ThreadUiState(page = p, loading = false, loadId = it.loadId + 1, anchor = anchor) }
                     lastRequest = p.page
-                    p.threadId?.let { id ->
-                        threadId.value = id
-                        // Chỉ có tác dụng nếu thread đã được lưu: nhớ trang đang đọc.
-                        repo.updateProgress(id, p.page, p.totalPages)
-                    }
+                    p.threadId?.let { threadId.value = it }
+                    // Ghi lịch sử đọc (và trang đang đọc nếu thread đã lưu).
+                    repo.recordVisit(p)
                 }
                 .onFailure { e -> _state.update { it.copy(loading = false, error = e) } }
         }
     }
 
-    /** Ghi chỗ đang đọc nếu thread đã lưu. Gọi khi rời màn hình, không gọi trong lúc cuộn. */
+    /** Ghi chỗ đang đọc (lịch sử, và bookmark nếu đã lưu). Gọi khi rời màn hình, không gọi trong lúc cuộn. */
     fun saveReadPosition(anchor: ReadAnchor?) {
         val p = _state.value.page ?: return
         val id = p.threadId ?: return
-        if (!isSaved.value) return
         val pos = p.page to anchor
         if (pos == lastSaved) return
         lastSaved = pos

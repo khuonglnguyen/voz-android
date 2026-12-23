@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.vozreader.app.VozApp
 import com.vozreader.app.data.local.BookmarkEntity
+import com.vozreader.app.data.local.HistoryEntity
 import com.vozreader.app.data.model.ThreadSummary
 import com.vozreader.app.data.net.CloudflareChallengeException
 import com.vozreader.app.data.repo.FeedKind
@@ -38,6 +39,13 @@ open class BookmarkAwareViewModel : ViewModel() {
     val savedIds: StateFlow<Set<String>> = repo.bookmarks()
         .map { list -> list.mapTo(HashSet()) { it.threadId } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+
+    /** Lịch sử đọc theo threadId, để đánh dấu đã đọc / có bài mới trên danh sách. */
+    val history: StateFlow<Map<String, HistoryEntity>> = repo.history()
+        .map { list -> list.associateBy { it.threadId } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
+    fun markOpened(thread: ThreadSummary) = repo.markOpened(thread)
 
     fun toggleSave(thread: ThreadSummary) {
         viewModelScope.launch {

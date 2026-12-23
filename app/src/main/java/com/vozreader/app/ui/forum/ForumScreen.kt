@@ -14,8 +14,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
@@ -26,6 +28,7 @@ import com.vozreader.app.data.model.ThreadSummary
 import com.vozreader.app.ui.LocalNavigator
 import com.vozreader.app.ui.PageResult
 import com.vozreader.app.ui.PagedList
+import com.vozreader.app.ui.components.LocalExpandTopBar
 import com.vozreader.app.ui.feed.BookmarkAwareViewModel
 import com.vozreader.app.ui.feed.ThreadFeed
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -54,11 +57,16 @@ fun ForumScreen(url: String, initialTitle: String) {
     val vm: ForumViewModel = viewModel(key = url) { ForumViewModel(url, initialTitle) }
     val title by vm.title.collectAsStateWithLifecycle()
     val saved by vm.savedIds.collectAsStateWithLifecycle()
+    val history by vm.history.collectAsStateWithLifecycle()
+    // Cuộn xuống thì thanh tiêu đề trượt đi cho rộng chỗ đọc, cuộn lên một chút là hiện lại.
+    val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior()
 
     Scaffold(
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
+                scrollBehavior = scrollBehavior,
                 title = {
                     Text(title, fontWeight = FontWeight.Bold, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 },
@@ -72,17 +80,24 @@ fun ForumScreen(url: String, initialTitle: String) {
                         Icon(Icons.AutoMirrored.Outlined.OpenInNew, "Mở trên trình duyệt")
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    scrolledContainerColor = MaterialTheme.colorScheme.surface,
+                ),
             )
         },
     ) { padding ->
         Column(Modifier.padding(padding)) {
-            ThreadFeed(
-                list = vm.list,
-                savedIds = saved,
-                onToggleSave = vm::toggleSave,
-                showForum = false,
-            )
+            CompositionLocalProvider(LocalExpandTopBar provides { scrollBehavior.state.heightOffset = 0f }) {
+                ThreadFeed(
+                    list = vm.list,
+                    savedIds = saved,
+                    history = history,
+                    onToggleSave = vm::toggleSave,
+                    onOpened = vm::markOpened,
+                    showForum = false,
+                )
+            }
         }
     }
 }

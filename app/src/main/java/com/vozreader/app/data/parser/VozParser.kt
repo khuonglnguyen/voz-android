@@ -158,8 +158,9 @@ object VozParser {
             el.selectFirst(".message-name")?.text() ?: "Khách"
         }
         val time = el.selectFirst(".message-attribution-main time")
-        val number = el.select(".message-attribution-opposite a")
-            .map { it.text().trim() }.firstOrNull { it.startsWith("#") }
+        val numberLink = el.select(".message-attribution-opposite a")
+            .firstOrNull { it.text().trim().startsWith("#") }
+        val number = numberLink?.text()?.trim()
 
         val body = el.selectFirst(".message-body .bbWrapper")
         val blocks = ContentParser.parse(body).toMutableList()
@@ -189,6 +190,9 @@ object VozParser {
                 .orEmpty(),
             reactionText = reactionsBar?.selectFirst(".reactionsBar-link")?.text()?.ifBlank { null },
             isThreadStarter = starter != null && starter == author,
+            authorUrl = el.selectFirst(".message-name a[href]")?.attr("href")
+                ?.ifBlank { null }?.let(VozClient::absolute),
+            permalink = numberLink?.attr("href")?.ifBlank { null }?.let(VozClient::absolute),
         )
     }
 

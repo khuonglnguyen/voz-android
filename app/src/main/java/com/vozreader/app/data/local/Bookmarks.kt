@@ -67,14 +67,27 @@ private val MIGRATION_1_2 = object : Migration(1, 2) {
     }
 }
 
-@Database(entities = [BookmarkEntity::class], version = 2, exportSchema = false)
+private val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `history` (`threadId` TEXT NOT NULL, `title` TEXT NOT NULL, " +
+                "`url` TEXT NOT NULL, `forumName` TEXT, `authorName` TEXT, `authorAvatar` TEXT, " +
+                "`lastPage` INTEGER NOT NULL, `totalPages` INTEGER NOT NULL, `lastReadKey` TEXT, " +
+                "`lastReadOffset` INTEGER NOT NULL, `knownReplies` INTEGER, `readAt` INTEGER NOT NULL, " +
+                "PRIMARY KEY(`threadId`))",
+        )
+    }
+}
+
+@Database(entities = [BookmarkEntity::class, HistoryEntity::class], version = 3, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun bookmarks(): BookmarkDao
+    abstract fun history(): HistoryDao
 
     companion object {
         fun create(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "vozreader.db")
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build()
     }
 }

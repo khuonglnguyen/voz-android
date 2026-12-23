@@ -42,12 +42,14 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vozreader.app.ui.LocalNavigator
 import com.vozreader.app.ui.bookmarks.BookmarksTab
+import com.vozreader.app.ui.components.LocalExpandTopBar
 import com.vozreader.app.ui.components.LocalScrollToTop
 import com.vozreader.app.ui.feed.FeedTab
 import com.vozreader.app.ui.forums.ForumsTab
@@ -70,8 +72,12 @@ fun MainScreen() {
     var selected by rememberSaveable { mutableIntStateOf(0) }
     val stateHolder = rememberSaveableStateHolder()
     val reselect = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
+    // Thanh "voz" + tìm kiếm trượt đi khi cuộn xuống, hàng tab vẫn ghim lại phía trên.
+    val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior()
+    val expandTopBar: () -> Unit = remember(scrollBehavior) { { scrollBehavior.state.heightOffset = 0f } }
 
     Scaffold(
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             Surface(color = MaterialTheme.colorScheme.surface) {
@@ -95,7 +101,11 @@ fun MainScreen() {
                                 modifier = Modifier.padding(end = 8.dp).size(40.dp).clip(CircleShape),
                             ) { Icon(Icons.Filled.Search, "Tìm kiếm") }
                         },
-                        colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            scrolledContainerColor = MaterialTheme.colorScheme.surface,
+                        ),
+                        scrollBehavior = scrollBehavior,
                     )
                     TabRow(
                         selectedTabIndex = selected,
@@ -114,7 +124,10 @@ fun MainScreen() {
                             Tab(
                                 selected = isSel,
                                 // Bấm lại tab đang mở thì cuộn danh sách lên đầu.
-                                onClick = { if (isSel) reselect.tryEmit(Unit) else selected = i },
+                                onClick = {
+                                    if (isSel) reselect.tryEmit(Unit) else selected = i
+                                    expandTopBar()
+                                },
                                 icon = {
                                     Icon(
                                         if (isSel) tab.selectedIcon else tab.icon,
@@ -133,7 +146,7 @@ fun MainScreen() {
     ) { padding ->
         Box(Modifier.padding(padding).fillMaxSize().background(MaterialTheme.colorScheme.background)) {
             // Giữ trạng thái (vị trí cuộn...) của từng tab khi chuyển qua lại.
-            CompositionLocalProvider(LocalScrollToTop provides reselect) {
+            CompositionLocalProvider(LocalScrollToTop provides reselect, LocalExpandTopBar provides expandTopBar) {
                 stateHolder.SaveableStateProvider(selected) {
                     when (selected) {
                         0 -> FeedTab()

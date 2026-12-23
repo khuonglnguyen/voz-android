@@ -21,12 +21,15 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.vozreader.app.data.local.HistoryEntity
 import com.vozreader.app.data.model.ThreadSummary
 import com.vozreader.app.data.repo.FeedKind
 import com.vozreader.app.ui.LocalNavigator
@@ -35,9 +38,11 @@ import com.vozreader.app.ui.components.ErrorView
 import com.vozreader.app.ui.components.FeedDivider
 import com.vozreader.app.ui.components.FooterLoading
 import com.vozreader.app.ui.components.InfiniteScrollEffect
-import com.vozreader.app.ui.components.LoadingBox
+import com.vozreader.app.ui.components.ScrollFab
 import com.vozreader.app.ui.components.ScrollToTopEffect
 import com.vozreader.app.ui.components.ThreadCard
+import com.vozreader.app.ui.components.ThreadCardSkeleton
+import com.vozreader.app.ui.components.readStateOf
 
 @Composable
 fun FeedTab(vm: FeedViewModel = viewModel()) {
@@ -52,7 +57,9 @@ fun FeedTab(vm: FeedViewModel = viewModel()) {
             list = vm.list(kind),
             listState = listState,
             savedIds = vm.savedIds.collectAsStateWithLifecycle().value,
+            history = vm.history.collectAsStateWithLifecycle().value,
             onToggleSave = vm::toggleSave,
+            onOpened = vm::markOpened,
             header = { KindChips(kind, vm::select) },
         )
     }
@@ -92,7 +99,9 @@ private fun KindChips(selected: FeedKind, onSelect: (FeedKind) -> Unit) {
 fun ThreadFeed(
     list: PagedList<ThreadSummary>,
     savedIds: Set<String>,
+    history: Map<String, HistoryEntity>,
     onToggleSave: (ThreadSummary) -> Unit,
+    onOpened: (ThreadSummary) -> Unit,
     listState: LazyListState = rememberLazyListState(),
     showForum: Boolean = true,
     header: (@Composable () -> Unit)? = null,
@@ -111,7 +120,10 @@ fun ThreadFeed(
                 Column { header(); FeedDivider() }
             }
             when {
-                state.isInitialLoading -> item { LoadingBox(Modifier.padding(top = 120.dp)) }
+                state.isInitialLoading -> items(4, key = { "skeleton-$it" }, contentType = { "skeleton" }) {
+                    ThreadCardSkeleton()
+                    FeedDivider()
+                }
                 state.items.isEmpty() && state.error != null -> item {
                     ErrorView(state.error!!, onRetry = list::retry, modifier = Modifier.padding(top = 60.dp))
                 }
@@ -124,10 +136,16 @@ fun ThreadFeed(
                 }
             }
             items(state.items, key = { it.id }, contentType = { "thread" }) { thread ->
+                val h = history[thread.id]
+                val readState = remember(thread, h) { readStateOf(thread, h) }
                 ThreadCard(
                     thread = thread,
                     isSaved = thread.id in savedIds,
-                    onOpen = { navigator.openThread(thread.url) },
+                    readState = readState,
+                    onOpen = {
+                        onOpened(thread)
+                        navigator.openThread(thread.url)
+                    },
                     onOpenForum = if (showForum && thread.forumUrl != null) {
                         { navigator.openForum(thread.forumUrl, thread.forumName.orEmpty()) }
                     } else null,
@@ -145,5 +163,6 @@ fun ThreadFeed(
                 }
             }
         }
+        ScrollFab(listState, Modifier.align(Alignment.BottomEnd).padding(16.dp))
     }
 }
