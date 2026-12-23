@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Bong bóng chat trắng với chữ "v" xanh. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,30C39.6,30 28,40.3 28,53c0,7.2 3.7,13.6 9.6,17.8L36,80l9.6,-5.2c2.7,0.8 5.5,1.2 8.4,1.2c14.4,0 26,-10.3 26,-23S68.4,30 54,30z" />
+    <path
+        android:fillColor="#1877F2"
+        android:pathData="M42.5,43h6.2l5.3,14.6L59.3,43h6.2l-8.6,21h-5.8z" />
+</vector>

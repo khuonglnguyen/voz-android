@@ -1,0 +1,55 @@
+# Voz Reader
+
+Ứng dụng Android (Kotlin + Jetpack Compose) để **đọc voz.vn ở chế độ khách**: giao diện kiểu Facebook, không quảng cáo, không cần đăng nhập.
+
+> Ứng dụng không chính thức. Voz không có API công khai cho khách nên app tải trang HTML và bóc tách bằng Jsoup. Khi voz đổi giao diện web, có thể phải sửa parser (`data/parser`).
+
+## Tính năng
+
+- **Bảng tin** kiểu News Feed: Nổi bật / Thịnh hành / Mới (lấy từ `/feeds/*`, có ảnh và đoạn xem trước, lượt Ưng/Gạch) và Bài mới (`/whats-new/posts`). Cuộn vô tận, kéo để làm mới.
+- **Box**: danh sách chuyên mục như mục "Nhóm" của Facebook → danh sách thread của từng box.
+- **Đọc thread**: mỗi bài là một card với avatar, quote thu gọn được, spoiler, code, smilie inline, video YouTube, link preview, cảm xúc. Thanh chuyển trang (đầu/trước/sau/cuối, nhảy tới trang). Bấm vào quote để nhảy tới bài gốc.
+- **Xem ảnh toàn màn hình**: vuốt giữa các ảnh của trang, chụm hoặc nhấp đúp để phóng to.
+- **Lưu thread** (Room): nhớ trang đang đọc dở để mở lại đúng chỗ.
+- **Tìm kiếm**: voz bật Cloudflare cho trang tìm kiếm, app mở WebView để xác minh một lần, sau đó dùng chung cookie. Nếu voz không cho khách tìm, có nút "Tìm bằng Google".
+- **Dark mode** (theo hệ thống / sáng / tối), chỉnh cỡ chữ, xoá bộ nhớ đệm.
+- Mở link `voz.vn/t/...` từ app khác bằng Voz Reader.
+
+## Build
+
+Cần JDK 17+ (đã thử với JDK 21) và Android SDK (compileSdk 37).
+
+```bash
+./gradlew assembleDebug        # APK: app/build/outputs/apk/debug/app-debug.apk
+./gradlew installDebug         # cài lên máy đang kết nối
+```
+
+Hoặc mở thư mục này bằng Android Studio.
+
+Test parser trên HTML thật (tuỳ chọn): lưu vài trang bằng curl vào một thư mục với tên `home.html`, `forum.html`, `feed.html`, `thread.html`, rồi chạy:
+
+```bash
+VOZ_FIXTURES=/đường/dẫn/thư-mục ./gradlew testDebugUnitTest
+```
+
+## Cấu trúc
+
+```
+app/src/main/java/com/vozreader/app/
+├── data/
+│   ├── net/VozClient.kt        OkHttp + cookie dùng chung WebView, phát hiện Cloudflare
+│   ├── parser/VozParser.kt     HTML → box, thread, bài viết, kết quả tìm kiếm
+│   ├── parser/ContentParser.kt nội dung bài (bbWrapper) → các block để vẽ bằng Compose
+│   ├── repo/VozRepository.kt   URL và phân trang
+│   └── local/                  Room (bookmark), cài đặt
+└── ui/
+    ├── main/      màn chính + tab
+    ├── feed/      bảng tin
+    ├── forums/    danh sách box
+    ├── forum/     thread trong box
+    ├── thread/    đọc thread
+    ├── search/    tìm kiếm
+    ├── images/    xem ảnh
+    ├── verify/    WebView vượt Cloudflare
+    └── components/ card, nội dung bài, avatar...
+```

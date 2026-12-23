@@ -1,0 +1,88 @@
+package com.vozreader.app.ui.forum
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.vozreader.app.data.model.ThreadSummary
+import com.vozreader.app.ui.LocalNavigator
+import com.vozreader.app.ui.PageResult
+import com.vozreader.app.ui.PagedList
+import com.vozreader.app.ui.feed.BookmarkAwareViewModel
+import com.vozreader.app.ui.feed.ThreadFeed
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+class ForumViewModel(val url: String, initialTitle: String) : BookmarkAwareViewModel() {
+    private val _title = MutableStateFlow(initialTitle)
+    val title = _title.asStateFlow()
+
+    val list = PagedList<ThreadSummary>(viewModelScope, key = { it.id }) { page ->
+        val r = repo.forum(url, page)
+        r.title?.let { _title.value = it }
+        PageResult(r.threads, r.page, r.totalPages)
+    }
+
+    init {
+        list.ensureLoaded()
+        retryAfterVerification(list)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ForumScreen(url: String, initialTitle: String) {
+    val navigator = LocalNavigator.current
+    val vm: ForumViewModel = viewModel(key = url) { ForumViewModel(url, initialTitle) }
+    val title by vm.title.collectAsStateWithLifecycle()
+    val saved by vm.savedIds.collectAsStateWithLifecycle()
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            TopAppBar(
+                title = {
+                    Text(title, fontWeight = FontWeight.Bold, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                },
+                navigationIcon = {
+                    IconButton(onClick = navigator::back) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Quay lại")
+                    }
+                },
+                actions = {
+                    IconButton(onClick = { navigator.openExternal(url) }) {
+                        Icon(Icons.AutoMirrored.Outlined.OpenInNew, "Mở trên trình duyệt")
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+            )
+        },
+    ) { padding ->
+        Column(Modifier.padding(padding)) {
+            ThreadFeed(
+                list = vm.list,
+                savedIds = saved,
+                onToggleSave = vm::toggleSave,
+                showForum = false,
+            )
+        }
+    }
+}

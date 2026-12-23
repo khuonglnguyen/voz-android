@@ -1,0 +1,112 @@
+package com.vozreader.app.ui.thread
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.vozreader.app.VozApp
+import com.vozreader.app.data.local.BookmarkEntity
+import com.vozreader.app.data.model.ThreadPage
+import com.vozreader.app.data.net.CloudflareChallengeException
+import com.vozreader.app.ui.VerificationBus
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+data class ThreadUiState(
+    val page: ThreadPage? = null,
+    val loading: Boolean = true,
+    val error: Throwable? = null,
+    /** Tăng mỗi lần tải xong một trang, để UI biết lúc nào cần cuộn. */
+    val loadId: Int = 0,
+)
+
+private val THREAD_ID = Regex("""/t/[^/]*\.(\d+)""")
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class ThreadViewModel(private val initialUrl: String, private val initialPage: Int?) : ViewModel() {
+    private val repo = VozApp.instance.repository
+
+    private val _state = MutableStateFlow(ThreadUiState())
+    val state: StateFlow<ThreadUiState> = _state.asStateFlow()
+
+    private val threadId = MutableStateFlow(THREAD_ID.find(initialUrl)?.groupValues?.get(1))
+
+    val isSaved: StateFlow<Boolean> = threadId
+        .flatMapLatest { id -> if (id == null) flowOf(false) else repo.isBookmarked(id) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    private var job: Job? = null
+    /** Trang đang/đã yêu cầu gần nhất, để "Thử lại" tải đúng trang. */
+    private var lastRequest: Int? = initialPage
+
+    init {
+        load(initialPage)
+        viewModelScope.launch {
+            VerificationBus.passed.drop(1).collect {
+                if (_state.value.error is CloudflareChallengeException) retry()
+            }
+        }
+    }
+
+    fun retry() = load(lastRequest)
+
+    fun refresh() = load(_state.value.page?.page ?: lastRequest)
+
+    fun goToPage(page: Int) {
+        val total = _state.value.page?.totalPages ?: return
+        load(page.coerceIn(1, total))
+    }
+
+    private fun load(page: Int?) {
+        lastRequest = page
+        job?.cancel()
+        _state.update { it.copy(loading = true, error = null) }
+        job = viewModelScope.launch {
+            // Lần đầu mở URL gốc (có thể là /goto/post, /post-123, /latest); sau đó đi theo số trang.
+            val url = _state.value.page?.url ?: initialUrl
+            runCatching { repo.thread(url, page) }
+                .onSuccess { p ->
+                    _state.update { ThreadUiState(page = p, loading = false, loadId = it.loadId + 1) }
+                    lastRequest = p.page
+                    p.threadId?.let { id ->
+                        threadId.value = id
+                        // Chỉ có tác dụng nếu thread đã được lưu: nhớ trang đang đọc.
+                        repo.updateProgress(id, p.page, p.totalPages)
+                    }
+                }
+                .onFailure { e -> _state.update { it.copy(loading = false, error = e) } }
+        }
+    }
+
+    fun toggleBookmark() {
+        val p = _state.value.page ?: return
+        val id = p.threadId ?: return
+        viewModelScope.launch {
+            if (isSaved.value) repo.removeBookmark(id)
+            else {
+                val first = p.posts.firstOrNull()
+                repo.saveBookmark(
+                    BookmarkEntity(
+                        threadId = id,
+                        title = p.title,
+                        url = p.url,
+                        forumName = p.forumName,
+                        authorName = if (p.page == 1) first?.authorName else null,
+                        authorAvatar = if (p.page == 1) first?.authorAvatar else null,
+                        lastPage = p.page,
+                        totalPages = p.totalPages,
+                        savedAt = System.currentTimeMillis(),
+                    ),
+                )
+            }
+        }
+    }
+}

@@ -1,0 +1,57 @@
+package com.vozreader.app
+
+import android.app.Application
+import android.os.Build
+import coil3.ImageLoader
+import coil3.PlatformContext
+import coil3.SingletonImageLoader
+import coil3.disk.DiskCache
+import coil3.disk.directory
+import coil3.gif.AnimatedImageDecoder
+import coil3.gif.GifDecoder
+import coil3.memory.MemoryCache
+import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import coil3.request.crossfade
+import com.vozreader.app.data.local.AppDatabase
+import com.vozreader.app.data.local.Settings
+import com.vozreader.app.data.net.VozClient
+import com.vozreader.app.data.repo.VozRepository
+
+class VozApp : Application(), SingletonImageLoader.Factory {
+
+    lateinit var repository: VozRepository
+        private set
+    lateinit var settings: Settings
+        private set
+
+    override fun onCreate() {
+        super.onCreate()
+        instance = this
+        VozClient.init(this)
+        settings = Settings(this)
+        repository = VozRepository(AppDatabase.create(this).bookmarks())
+    }
+
+    // Coil dùng chung OkHttp (cùng User-Agent và cookie) để tải được ảnh qua proxy của voz.
+    override fun newImageLoader(context: PlatformContext): ImageLoader =
+        ImageLoader.Builder(context)
+            .components {
+                add(OkHttpNetworkFetcherFactory(callFactory = { VozClient.http }))
+                // Ảnh GIF động: API 28+ dùng decoder hệ thống, máy cũ dùng GifDecoder.
+                if (Build.VERSION.SDK_INT >= 28) add(AnimatedImageDecoder.Factory()) else add(GifDecoder.Factory())
+            }
+            .memoryCache { MemoryCache.Builder().maxSizePercent(context, 0.25).build() }
+            .diskCache {
+                DiskCache.Builder()
+                    .directory(cacheDir.resolve("images"))
+                    .maxSizeBytes(250L * 1024 * 1024)
+                    .build()
+            }
+            .crossfade(true)
+            .build()
+
+    companion object {
+        lateinit var instance: VozApp
+            private set
+    }
+}

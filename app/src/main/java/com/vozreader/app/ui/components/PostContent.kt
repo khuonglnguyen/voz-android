@@ -1,0 +1,345 @@
+package com.vozreader.app.ui.components
+
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
+import coil3.compose.AsyncImage
+import coil3.compose.SubcomposeAsyncImage
+import com.vozreader.app.data.model.ContentBlock
+import com.vozreader.app.ui.LocalNavigator
+
+/**
+ * Vẽ nội dung bài viết từ danh sách block.
+ * [onImageClick] nhận URL ảnh được bấm (để mở trình xem ảnh của cả trang).
+ */
+@Composable
+fun PostContent(
+    blocks: List<ContentBlock>,
+    onImageClick: (String) -> Unit,
+    textScale: Float = 1f,
+    depth: Int = 0,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        blocks.forEach { block ->
+            when (block) {
+                is ContentBlock.Text -> RichText(block, textScale)
+                is ContentBlock.Image -> PostImage(block, onImageClick)
+                is ContentBlock.Quote -> QuoteBlock(block, onImageClick, textScale, depth)
+                is ContentBlock.Spoiler -> SpoilerBlock(block, onImageClick, textScale, depth)
+                is ContentBlock.Code -> CodeBlock(block)
+                is ContentBlock.Video -> VideoBlock(block)
+                is ContentBlock.LinkCard -> LinkCardBlock(block)
+            }
+        }
+    }
+}
+
+@Composable
+private fun RichText(block: ContentBlock.Text, textScale: Float) {
+    val fontSize = 15.sp * textScale
+    val inline = remember(block) {
+        block.inlineImages.mapValues { (_, url) ->
+            InlineTextContent(
+                Placeholder(1.6.em, 1.6.em, PlaceholderVerticalAlign.TextCenter),
+            ) { alt ->
+                AsyncImage(model = url, contentDescription = alt, modifier = Modifier.fillMaxWidth())
+            }
+        }
+    }
+    Text(
+        text = block.text,
+        inlineContent = inline,
+        fontSize = fontSize,
+        lineHeight = fontSize * 1.4f,
+        color = MaterialTheme.colorScheme.onSurface,
+    )
+}
+
+@Composable
+private fun PostImage(block: ContentBlock.Image, onImageClick: (String) -> Unit) {
+    val navigator = LocalNavigator.current
+    val w = block.width
+    val h = block.height
+    // Ảnh nhỏ (sticker, meme bé) giữ kích thước gốc, ảnh lớn kéo hết chiều ngang.
+    val small = w != null && w < 220
+    val sizeModifier = when {
+        small -> Modifier.width(w!!.dp).then(if (h != null) Modifier.height(h.dp) else Modifier)
+        w != null && h != null && w > 0 && h > 0 ->
+            Modifier.fillMaxWidth().aspectRatio((w.toFloat() / h).coerceIn(0.4f, 3f))
+        else -> Modifier.fillMaxWidth().heightIn(min = 80.dp)
+    }
+    SubcomposeAsyncImage(
+        model = block.url,
+        contentDescription = null,
+        contentScale = if (small) ContentScale.Fit else ContentScale.FillWidth,
+        loading = {
+            Box(Modifier.fillMaxWidth().height(160.dp).background(MaterialTheme.colorScheme.surfaceVariant))
+        },
+        error = {
+            Box(
+                Modifier.fillMaxWidth().height(60.dp).background(MaterialTheme.colorScheme.surfaceVariant)
+                    .clickable { navigator.openExternal(block.url) },
+                contentAlignment = Alignment.Center,
+            ) { Text("Không tải được ảnh – bấm để mở", fontSize = 13.sp) }
+        },
+        modifier = sizeModifier
+            .clip(RoundedCornerShape(8.dp))
+            .clickable {
+                if (block.linkUrl != null && !block.linkUrl.contains("/attachments/") &&
+                    !block.linkUrl.contains("proxy.php")
+                ) navigator.openUrl(block.linkUrl) else onImageClick(block.url)
+            },
+    )
+}
+
+@Composable
+private fun QuoteBlock(
+    block: ContentBlock.Quote,
+    onImageClick: (String) -> Unit,
+    textScale: Float,
+    depth: Int,
+) {
+    val navigator = LocalNavigator.current
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val long = remember(block) { block.estimatedSize() > 450 }
+    val bg = MaterialTheme.colorScheme.surfaceVariant
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(IntrinsicSize.Min)
+            .clip(RoundedCornerShape(10.dp))
+            .background(bg),
+    ) {
+        Box(Modifier.width(3.dp).fillMaxHeight().background(MaterialTheme.colorScheme.primary))
+        Column(Modifier.padding(10.dp).weight(1f)) {
+            if (block.author != null) {
+                Text(
+                    "${block.author} đã nói:",
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.clickable(enabled = block.sourcePostId != null) {
+                        navigator.openThread("https://voz.vn/goto/post?id=${block.sourcePostId}")
+                    },
+                )
+                Spacer(Modifier.height(4.dp))
+            }
+            Box(
+                Modifier
+                    .animateContentSize()
+                    .then(if (long && !expanded) Modifier.heightIn(max = 220.dp) else Modifier),
+            ) {
+                PostContent(
+                    blocks = if (depth >= 2) block.blocks.filter { it !is ContentBlock.Quote } else block.blocks,
+                    onImageClick = onImageClick,
+                    textScale = textScale * 0.95f,
+                    depth = depth + 1,
+                )
+                if (long && !expanded) {
+                    Box(
+                        Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .background(Brush.verticalGradient(listOf(Color.Transparent, bg))),
+                    )
+                }
+            }
+            if (long) {
+                Text(
+                    if (expanded) "Thu gọn" else "Xem thêm",
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 6.dp).clickable { expanded = !expanded },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SpoilerBlock(
+    block: ContentBlock.Spoiler,
+    onImageClick: (String) -> Unit,
+    textScale: Float,
+    depth: Int,
+) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(10.dp)),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().clickable { open = !open }.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Outlined.Visibility, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.width(8.dp))
+            Text(block.title, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            Icon(if (open) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, null)
+        }
+        if (open) {
+            PostContent(
+                block.blocks,
+                onImageClick,
+                textScale,
+                depth + 1,
+                Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun CodeBlock(block: ContentBlock.Code) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .padding(10.dp),
+    ) {
+        if (block.title != null) {
+            Text(block.title, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(4.dp))
+        }
+        Text(
+            block.code,
+            fontFamily = FontFamily.Monospace,
+            fontSize = 13.sp,
+            softWrap = false,
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+        )
+    }
+}
+
+@Composable
+private fun VideoBlock(block: ContentBlock.Video) {
+    val navigator = LocalNavigator.current
+    if (block.thumbnailUrl != null) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .aspectRatio(16f / 9f)
+                .clip(RoundedCornerShape(8.dp))
+                .background(Color.Black)
+                .clickable { navigator.openExternal(block.url) },
+            contentAlignment = Alignment.Center,
+        ) {
+            AsyncImage(
+                model = block.thumbnailUrl,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
+            )
+            PlayBadge(56.dp)
+        }
+    } else {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(8.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .clickable { navigator.openExternal(block.url) }
+                .padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            PlayBadge(36.dp)
+            Spacer(Modifier.width(12.dp))
+            Text("Xem video" + (block.provider?.let { " ($it)" } ?: ""), fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+@Composable
+private fun PlayBadge(size: Dp) {
+    Box(
+        Modifier.size(size).clip(CircleShape).background(Color.Black.copy(alpha = 0.6f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(Icons.Filled.PlayArrow, "Phát", tint = Color.White, modifier = Modifier.size(size * 0.6f))
+    }
+}
+
+@Composable
+private fun LinkCardBlock(block: ContentBlock.LinkCard) {
+    val navigator = LocalNavigator.current
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .widthIn(max = 600.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp))
+            .clickable { navigator.openUrl(block.url) },
+    ) {
+        LinkPreviewBox(
+            imageUrl = block.imageUrl,
+            siteName = block.siteName,
+            text = block.snippet,
+            title = block.title ?: block.url,
+        )
+    }
+}
+
+private fun ContentBlock.estimatedSize(): Int = when (this) {
+    is ContentBlock.Text -> text.length
+    is ContentBlock.Image -> 300
+    is ContentBlock.Quote -> blocks.sumOf { it.estimatedSize() }
+    is ContentBlock.Spoiler -> 60
+    is ContentBlock.Code -> code.length
+    is ContentBlock.Video -> 300
+    is ContentBlock.LinkCard -> 200
+}
