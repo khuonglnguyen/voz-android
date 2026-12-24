@@ -237,6 +237,8 @@ private fun QuoteBlock(
     val inner = remember(block, depth) {
         if (depth >= 2) block.blocks.filter { it !is ContentBlock.Quote } else block.blocks
     }
+    // Đang thu gọn thì chỉ dựng phần đầu đủ lấp khung, không dựng (và tải ảnh) cả quote dài bị che.
+    val preview = remember(inner) { inner.takeSize(COLLAPSED_QUOTE_SIZE) }
     val bg = MaterialTheme.colorScheme.surfaceVariant
     val bar = MaterialTheme.colorScheme.primary
     Column(
@@ -270,7 +272,7 @@ private fun QuoteBlock(
                 .then(if (!expanded) Modifier.heightIn(max = 220.dp).clipToBounds() else Modifier),
         ) {
             PostContent(
-                blocks = inner,
+                blocks = if (long && !expanded) preview else inner,
                 onImageClick = onImageClick,
                 textScale = textScale * 0.95f,
                 depth = depth + 1,
@@ -421,6 +423,23 @@ private fun LinkCardBlock(block: ContentBlock.LinkCard) {
             title = block.title ?: block.url,
         )
     }
+}
+
+/** Dư sức lấp khung quote thu gọn (220dp), kể cả cỡ chữ nhỏ nhất trên máy tính bảng. */
+private const val COLLAPSED_QUOTE_SIZE = 2000
+
+/** Các block đầu tiên cho tới khi đủ [limit] (theo [estimatedSize]); đoạn chữ cuối bị cắt bớt nếu quá dài. */
+private fun List<ContentBlock>.takeSize(limit: Int): List<ContentBlock> {
+    val out = ArrayList<ContentBlock>()
+    var left = limit
+    for (b in this) {
+        if (left <= 0) break
+        out += if (b is ContentBlock.Text && b.text.length > left) {
+            ContentBlock.Text(b.text.subSequence(0, left), b.inlineImages)
+        } else b
+        left -= b.estimatedSize()
+    }
+    return out
 }
 
 private fun ContentBlock.estimatedSize(): Int = when (this) {

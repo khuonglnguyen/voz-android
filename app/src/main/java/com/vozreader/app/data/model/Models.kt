@@ -107,10 +107,14 @@ data class Post(
 /** Nội dung bài viết sau khi bóc tách HTML, để vẽ bằng Compose thay vì WebView. */
 @Immutable
 sealed interface ContentBlock {
-    /** Đoạn văn. [inlineImages]: id inline content -> URL smilie. */
+    /**
+     * Đoạn văn. [inlineImages]: id inline content -> URL smilie.
+     * [parts]: đoạn dài được cắt sẵn ở chỗ xuống dòng để màn thread vẽ thành nhiều item; rỗng nếu không cắt.
+     */
     data class Text(
         val text: AnnotatedString,
         val inlineImages: Map<String, String>,
+        val parts: List<Text> = emptyList(),
     ) : ContentBlock
 
     data class Image(

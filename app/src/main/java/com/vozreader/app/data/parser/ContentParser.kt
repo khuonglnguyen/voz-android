@@ -38,6 +38,33 @@ object ContentParser {
         return b.blocks
     }
 
+    /** Cỡ mỗi phần khi cắt đoạn dài (số ký tự, mỗi lần xuống dòng tính thêm [LINE_WEIGHT]). */
+    private const val PART_WEIGHT = 600
+    private const val LINE_WEIGHT = 40
+
+    /**
+     * Cắt đoạn dài thành nhiều phần ở chỗ xuống dòng, bỏ đúng một ký tự xuống dòng ở mỗi chỗ cắt nên
+     * xếp các phần sát nhau thì giống hệt đoạn gốc. Đoạn ngắn hoặc không có chỗ cắt thì trả về rỗng.
+     */
+    internal fun splitText(text: AnnotatedString, images: Map<String, String>): List<ContentBlock.Text> {
+        val parts = mutableListOf<ContentBlock.Text>()
+        var start = 0
+        var weight = 0
+        for (i in text.indices) {
+            weight++
+            if (text[i] != '\n') continue
+            weight += LINE_WEIGHT
+            if (weight >= PART_WEIGHT) {
+                parts += ContentBlock.Text(text.subSequence(start, i), images)
+                start = i + 1
+                weight = 0
+            }
+        }
+        if (parts.isEmpty()) return emptyList()
+        parts += ContentBlock.Text(text.subSequence(start, text.length), images)
+        return parts
+    }
+
     private class Builder {
         val blocks = mutableListOf<ContentBlock>()
         private var sb = AnnotatedString.Builder()
@@ -63,7 +90,9 @@ object ContentParser {
             val start = text.indexOfFirst { !it.isWhitespace() }
             if (start >= 0) {
                 val end = text.indexOfLast { !it.isWhitespace() } + 1
-                blocks += ContentBlock.Text(text.subSequence(start, end), inline.toMap())
+                val trimmed = text.subSequence(start, end)
+                val images = inline.toMap()
+                blocks += ContentBlock.Text(trimmed, images, splitText(trimmed, images))
             }
             sb = AnnotatedString.Builder()
             inline = mutableMapOf()

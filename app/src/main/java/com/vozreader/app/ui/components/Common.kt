@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CloudOff
@@ -141,6 +142,12 @@ fun ErrorView(
         extraAction?.invoke()
     }
 }
+
+/**
+ * Vùng dựng sẵn ngoài màn hình của các danh sách nặng (thread, bảng tin): trước một màn hình theo
+ * hướng cuộn, và giữ lại nửa màn hình vừa cuộn qua để cuộn ngược không phải dựng lại.
+ */
+val ListCacheWindow = LazyLayoutCacheWindow(aheadFraction = 1f, behindFraction = 0.5f)
 
 /** Gọi [onLoadMore] khi cuộn gần cuối danh sách. */
 @Composable

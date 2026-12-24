@@ -38,6 +38,7 @@ import com.vozreader.app.ui.components.ErrorView
 import com.vozreader.app.ui.components.FeedDivider
 import com.vozreader.app.ui.components.FooterLoading
 import com.vozreader.app.ui.components.InfiniteScrollEffect
+import com.vozreader.app.ui.components.ListCacheWindow
 import com.vozreader.app.ui.components.ScrollFab
 import com.vozreader.app.ui.components.ScrollToTopEffect
 import com.vozreader.app.ui.components.ThreadCard
@@ -115,7 +116,7 @@ fun ThreadFeed(
         onRefresh = list::refresh,
         modifier = Modifier.fillMaxSize(),
     ) {
-        LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
+        LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), cacheWindow = ListCacheWindow) {
             if (header != null) item(key = "header", contentType = "header") {
                 Column { header(); FeedDivider() }
             }

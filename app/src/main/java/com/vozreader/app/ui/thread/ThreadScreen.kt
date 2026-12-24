@@ -83,6 +83,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -99,6 +100,7 @@ import com.vozreader.app.ui.LocalNavigator
 import com.vozreader.app.ui.components.Avatar
 import com.vozreader.app.ui.components.ErrorView
 import com.vozreader.app.ui.components.FeedDivider
+import com.vozreader.app.ui.components.ListCacheWindow
 import com.vozreader.app.ui.components.LocalExpandTopBar
 import com.vozreader.app.ui.components.ScrollFab
 import com.vozreader.app.ui.components.ThreadSkeleton
@@ -320,6 +322,16 @@ fun ThreadScreen(url: String, initialPage: Int?, resumeAt: ReadAnchor? = null) {
         }
     }
 
+    // Tách riêng từng giá trị danh sách cần, để đổi trạng thái khác (vd. bắt đầu tải trước trang sau
+    // trong lúc đang cuộn) không làm dựng lại các item đang hiện.
+    val error = state.error
+    val loading = state.loading
+    val targetPostId = state.targetPostId
+    val prepending = state.prepending
+    val prependError = state.prependError
+    val appendError = state.appendError
+    val lastPage = state.last?.page ?: 1
+
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         containerColor = MaterialTheme.colorScheme.background,
@@ -422,9 +434,12 @@ fun ThreadScreen(url: String, initialPage: Int?, resumeAt: ReadAnchor? = null) {
     ) { padding ->
         // Thanh chuyển trang nằm đè lên danh sách (không dùng bottomBar của Scaffold) để trượt đi được
         // mà không để lại khoảng trống; danh sách chừa đủ chỗ ở cuối để bài cuối không bị che.
-        val navBottom = padding.calculateBottomPadding()
+        // [padding] đổi từng khung hình trong lúc thanh trên trượt. Không đọc nó trực tiếp ở đây, vì sẽ
+        // dựng lại cả màn hình mỗi khung hình khi cuộn: lề trên đọc lúc đo, lề dưới qua derivedStateOf.
+        val topPadding = remember(padding) { TopPadding(padding) }
+        val navBottom by remember(padding) { derivedStateOf { padding.calculateBottomPadding() } }
         val listBottom = if (showPageBar) with(density) { pageBarHeight.toDp() } else navBottom
-        Box(Modifier.padding(top = padding.calculateTopPadding()).fillMaxSize().then(swipeModifier)) {
+        Box(Modifier.padding(topPadding).fillMaxSize().then(swipeModifier)) {
             when {
                 page == null && state.loading -> ThreadSkeleton(Modifier.fillMaxSize())
                 page == null && state.error != null -> ErrorView(state.error!!, onRetry = vm::retry)
@@ -438,6 +453,7 @@ fun ThreadScreen(url: String, initialPage: Int?, resumeAt: ReadAnchor? = null) {
                         state = listState,
                         contentPadding = PaddingValues(bottom = listBottom),
                         modifier = Modifier.fillMaxSize().graphicsLayer { translationX = dragX * 0.35f },
+                        cacheWindow = ListCacheWindow,
                     ) {
                         // Thứ tự các item đứng trước dòng bài viết phải khớp với rowsStart().
                         item(key = "header", contentType = "thread-header") {
@@ -446,9 +462,9 @@ fun ThreadScreen(url: String, initialPage: Int?, resumeAt: ReadAnchor? = null) {
                             }
                             FeedDivider()
                         }
-                        if (state.error != null) {
+                        if (error != null) {
                             item(key = "error") {
-                                ErrorView(state.error!!, onRetry = { vm.refresh(currentPage) }, compact = true)
+                                ErrorView(error, onRetry = { vm.refresh(currentPage) }, compact = true)
                             }
                         }
                         filter?.let { f ->
@@ -466,8 +482,8 @@ fun ThreadScreen(url: String, initialPage: Int?, resumeAt: ReadAnchor? = null) {
                                 PrevPageItem(
                                     page = page.page - 1,
                                     total = totalPages,
-                                    loading = state.prepending,
-                                    error = state.prependError,
+                                    loading = prepending,
+                                    error = prependError,
                                     onLoad = vm::loadPrevious,
                                 )
                             }
@@ -478,7 +494,7 @@ fun ThreadScreen(url: String, initialPage: Int?, resumeAt: ReadAnchor? = null) {
                                 return@items
                             }
                             row as PostRow
-                            val bg = if (row.post.id == state.targetPostId) {
+                            val bg = if (row.post.id == targetPostId) {
                                 MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
                                     .compositeOver(MaterialTheme.colorScheme.surface)
                             } else MaterialTheme.colorScheme.surface
@@ -493,31 +509,30 @@ fun ThreadScreen(url: String, initialPage: Int?, resumeAt: ReadAnchor? = null) {
                                         .fillMaxWidth()
                                         .background(bg)
                                         .then(press)
-                                        .padding(start = margin, end = margin, top = if (row.first) 0.dp else 8.dp),
+                                        .padding(start = margin, end = margin, top = if (row.joined) 0.dp else 8.dp),
                                 ) {
                                     ContentBlockView(row.block, onImageClick, textScale)
                                 }
                                 is PostRow.Footer -> PostFooter(row.post, bg, press)
                             }
                         }
-                        val last = state.last!!
-                        if (last.page < totalPages) {
+                        if (lastPage < totalPages) {
                             item(key = "next", contentType = "next") {
                                 if (continuous) {
                                     NextPageLoader(
-                                        page = last.page + 1,
+                                        page = lastPage + 1,
                                         total = totalPages,
-                                        error = state.appendError,
+                                        error = appendError,
                                         onRetry = vm::loadNext,
                                     )
                                 } else {
                                     TextButton(
-                                        onClick = { vm.goToPage(last.page + 1) },
+                                        onClick = { vm.goToPage(lastPage + 1) },
                                         modifier = Modifier.fillMaxWidth().padding(8.dp),
-                                    ) { Text("Trang tiếp theo (${last.page + 1}/$totalPages)", fontWeight = FontWeight.SemiBold) }
+                                    ) { Text("Trang tiếp theo (${lastPage + 1}/$totalPages)", fontWeight = FontWeight.SemiBold) }
                                 }
                             }
-                        } else if (continuous && !state.loading) {
+                        } else if (continuous && !loading) {
                             item(key = "end", contentType = "end") { EndOfThread() }
                         }
                     }
@@ -607,6 +622,14 @@ fun ThreadScreen(url: String, initialPage: Int?, resumeAt: ReadAnchor? = null) {
 
 /** Cuộn liên tục: còn ngần này item nữa là hết danh sách thì tải trước trang sau (một bài ≈ 3–6 item). */
 private const val PREFETCH_ITEMS = 30
+
+/** Chỉ lấy lề trên của [source], đọc lúc đo (layout) nên lề đổi cũng không phải dựng lại. */
+private class TopPadding(private val source: PaddingValues) : PaddingValues {
+    override fun calculateTopPadding() = source.calculateTopPadding()
+    override fun calculateBottomPadding() = 0.dp
+    override fun calculateLeftPadding(layoutDirection: LayoutDirection) = 0.dp
+    override fun calculateRightPadding(layoutDirection: LayoutDirection) = 0.dp
+}
 
 /** Số item đứng trước dòng bài viết đầu tiên: đầu thread, lỗi, dải lọc, nút trang trước (nếu có). */
 private fun rowsStart(error: Throwable?, filter: PostFilter?, showPrev: Boolean): Int =
@@ -860,9 +883,17 @@ private sealed interface PostRow : ThreadRow {
         override val contentType = "post-header"
     }
 
-    class Block(override val post: Post, override val page: Int, val index: Int, val block: ContentBlock) : PostRow {
-        val first get() = index == 0
-        override val key = "${post.id}#$index"
+    /** [part]: phần thứ mấy của block chữ dài đã cắt. Phần 0 giữ key "id#index" để vị trí đọc đã lưu còn đúng. */
+    class Block(
+        override val post: Post,
+        override val page: Int,
+        val index: Int,
+        val part: Int,
+        val block: ContentBlock,
+    ) : PostRow {
+        /** Nằm sát dòng phía trên (block đầu bài, hoặc phần nối tiếp của đoạn chữ dài). */
+        val joined get() = index == 0 || part > 0
+        override val key = if (part == 0) "${post.id}#$index" else "${post.id}#$index~$part"
         override val contentType = block.contentType()
     }
 
@@ -882,7 +913,11 @@ private fun buildRows(pages: List<ThreadPage>, filter: PostFilter?): List<Thread
             if (filter != null && !filter.matches(post)) continue
             if (!seen.add(post.id)) continue
             add(PostRow.Header(post, page.page))
-            post.blocks.forEachIndexed { j, b -> add(PostRow.Block(post, page.page, j, b)) }
+            post.blocks.forEachIndexed { j, b ->
+                val parts = (b as? ContentBlock.Text)?.parts.orEmpty()
+                if (parts.isEmpty()) add(PostRow.Block(post, page.page, j, 0, b))
+                else parts.forEachIndexed { k, p -> add(PostRow.Block(post, page.page, j, k, p)) }
+            }
             add(PostRow.Footer(post, page.page))
         }
     }
