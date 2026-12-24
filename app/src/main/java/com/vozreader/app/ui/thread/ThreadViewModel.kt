@@ -80,6 +80,8 @@ class ThreadViewModel(
     private val initialUrl: String,
     private val initialPage: Int?,
     resumeAt: ReadAnchor? = null,
+    /** Mở từ danh sách: tìm chỗ đọc dở đã ghi rồi mở đúng chỗ đó. */
+    resume: Boolean = false,
 ) : ViewModel() {
     private val repo = VozApp.instance.repository
 
@@ -108,11 +110,18 @@ class ThreadViewModel(
     private var lastAnchor: ReadAnchor? = null
     /** Trang của lần tải lại gần nhất, để thử lại sau khi qua Cloudflare. */
     private var lastRefresh: Int? = null
-    /** Vị trí đã ghi gần nhất, để khỏi ghi lại DB khi không có gì thay đổi. */
-    private var lastSaved: Pair<Int, ReadAnchor?>? = null
+    /** Vừa tự mở ở chỗ đọc dở, chưa báo cho người dùng. */
+    private var resumeNotice = false
 
     init {
-        load(initialPage, resumeAt)
+        if (resume) {
+            // Phải tra trước khi tải: tải xong là recordVisit ghi đè trang đang đọc.
+            viewModelScope.launch {
+                val pos = threadId.value?.let { repo.readPosition(it) }
+                resumeNotice = pos != null
+                load(pos?.page ?: initialPage, pos?.key?.let { ReadAnchor(it, pos.offset) })
+            }
+        } else load(initialPage, resumeAt)
         viewModelScope.launch {
             VerificationBus.passed.drop(1).collect {
                 val s = _state.value
@@ -124,6 +133,9 @@ class ThreadViewModel(
             }
         }
     }
+
+    /** True đúng một lần, nếu thread vừa được tự mở ở chỗ đọc dở. */
+    fun takeResumeNotice(): Boolean = resumeNotice.also { resumeNotice = false }
 
     fun retry() = load(lastRequest, lastAnchor)
 
@@ -267,12 +279,13 @@ class ThreadViewModel(
         _quote.value = null
     }
 
-    /** Ghi chỗ đang đọc (lịch sử, và bookmark nếu đã lưu). Gọi khi rời màn hình, không gọi trong lúc cuộn. */
+    /**
+     * Ghi chỗ đang đọc (lịch sử, và bookmark nếu đã lưu). Gọi khi rời màn hình, không gọi trong lúc cuộn.
+     * Luôn ghi dù vị trí không đổi: từ lần ghi trước, trang tải trước (recordVisit) hoặc màn khác của
+     * cùng thread có thể đã ghi đè.
+     */
     fun saveReadPosition(page: Int, anchor: ReadAnchor?) {
         val id = _state.value.first?.threadId ?: return
-        val pos = page to anchor
-        if (pos == lastSaved) return
-        lastSaved = pos
         repo.saveReadPosition(id, page, anchor?.key, anchor?.offset ?: 0)
     }
 

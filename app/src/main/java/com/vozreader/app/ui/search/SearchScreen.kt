@@ -55,6 +55,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.vozreader.app.data.model.ThreadSummary
 import com.vozreader.app.data.net.CloudflareChallengeException
+import com.vozreader.app.data.repo.VozRepository
 import com.vozreader.app.ui.LocalNavigator
 import com.vozreader.app.ui.PageResult
 import com.vozreader.app.ui.PagedList
@@ -195,7 +196,8 @@ private fun SearchResults(list: PagedList<ThreadSummary>, query: String) {
         )
         else -> LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
             items(state.items, key = { it.id }) { r ->
-                SearchRow(r) { navigator.openThread(r.url) }
+                // Kết quả là một bài cụ thể (/post-123) thì mở đúng bài đó, là cả thread thì đọc tiếp chỗ dở.
+                SearchRow(r) { navigator.openThread(r.url, resume = VozRepository.threadBase(r.url) == r.url) }
             }
             if (state.isLoading) item { FooterLoading() }
             if (state.error != null) item { ErrorView(state.error!!, onRetry = list::retry, compact = true) }

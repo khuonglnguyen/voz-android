@@ -49,6 +49,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -129,9 +134,9 @@ import kotlin.math.abs
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ThreadScreen(url: String, initialPage: Int?, resumeAt: ReadAnchor? = null) {
+fun ThreadScreen(url: String, initialPage: Int?, resumeAt: ReadAnchor? = null, resume: Boolean = false) {
     val navigator = LocalNavigator.current
-    val vm: ThreadViewModel = viewModel(key = "$url#$initialPage") { ThreadViewModel(url, initialPage, resumeAt) }
+    val vm: ThreadViewModel = viewModel(key = "$url#$initialPage") { ThreadViewModel(url, initialPage, resumeAt, resume) }
     val state by vm.state.collectAsStateWithLifecycle()
     val saved by vm.isSaved.collectAsStateWithLifecycle()
     val settings = VozApp.instance.settings
@@ -288,6 +293,24 @@ fun ThreadScreen(url: String, initialPage: Int?, resumeAt: ReadAnchor? = null) {
         }
         // Sang trang mới thì hiện lại các thanh (cuộn bằng code không làm chúng tự hiện).
         expandBars()
+    }
+
+    // Mở từ danh sách mà tự nhảy tới chỗ đọc dở thì báo một lần, kèm nút về đầu thread.
+    val snackbar = remember { SnackbarHostState() }
+    LaunchedEffect(page != null) {
+        if (page == null || !vm.takeResumeNotice()) return@LaunchedEffect
+        val r = snackbar.showSnackbar(
+            if (page.page > 1) "Đọc tiếp từ trang ${page.page}" else "Đọc tiếp từ chỗ đang đọc dở",
+            actionLabel = "Về đầu",
+            duration = SnackbarDuration.Short,
+        )
+        if (r == SnackbarResult.ActionPerformed) {
+            // Đang hiện sẵn trang 1 thì chỉ cần cuộn, không thì tải trang 1.
+            if (vm.state.value.first?.page == 1) {
+                listState.scrollToItem(0)
+                expandBars()
+            } else vm.goToPage(1)
+        }
     }
 
     // Cuộn liên tục: còn khoảng vài bài nữa là hết danh sách thì tải trước trang sau.
@@ -569,6 +592,10 @@ fun ThreadScreen(url: String, initialPage: Int?, resumeAt: ReadAnchor? = null) {
                             allowDown = true,
                         )
                     }
+                }
+                // Lề đặt ở Snackbar chứ không ở SnackbarHost, để lúc không có thông báo thì không chiếm chỗ.
+                SnackbarHost(snackbar) { data ->
+                    Snackbar(data, Modifier.padding(bottom = if (showPageBar) 0.dp else navBottom))
                 }
                 if (page != null && showPageBar) {
                     PageBar(

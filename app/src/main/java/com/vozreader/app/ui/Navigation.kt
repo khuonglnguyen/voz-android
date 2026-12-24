@@ -41,9 +41,17 @@ class AppNavigator(private val nav: NavHostController, private val context: Cont
     fun openForum(url: String, title: String) =
         nav.navigate("forum?url=${Uri.encode(url)}&title=${Uri.encode(title)}")
 
-    /** [resumeAt]: cuộn tới chỗ đang đọc dở sau khi tải xong (mở từ mục Đã lưu). */
-    fun openThread(url: String, page: Int? = null, resumeAt: ReadAnchor? = null) = nav.navigate(
-        "thread?url=${Uri.encode(url)}&page=${page ?: -1}" +
+    /**
+     * [resumeAt]: cuộn tới chỗ đang đọc dở sau khi tải xong (mở từ mục Đã lưu).
+     * [resume]: tự tìm chỗ đọc dở đã ghi (mở từ bảng tin, box, tìm kiếm); chưa đọc thì mở từ đầu.
+     */
+    fun openThread(
+        url: String,
+        page: Int? = null,
+        resumeAt: ReadAnchor? = null,
+        resume: Boolean = false,
+    ) = nav.navigate(
+        "thread?url=${Uri.encode(url)}&page=${page ?: -1}&resume=$resume" +
             (resumeAt?.let { "&anchor=${Uri.encode(it.key)}&offset=${it.offset}" } ?: ""),
     )
 
@@ -153,10 +161,11 @@ fun VozNavHost(pendingLink: String?, onLinkConsumed: () -> Unit) {
                 )
             }
             composable(
-                "thread?url={url}&page={page}&anchor={anchor}&offset={offset}",
+                "thread?url={url}&page={page}&resume={resume}&anchor={anchor}&offset={offset}",
                 arguments = listOf(
                     navArgument("url") { type = NavType.StringType },
                     navArgument("page") { type = NavType.IntType; defaultValue = -1 },
+                    navArgument("resume") { type = NavType.BoolType; defaultValue = false },
                     navArgument("anchor") { type = NavType.StringType; nullable = true; defaultValue = null },
                     navArgument("offset") { type = NavType.IntType; defaultValue = 0 },
                 ),
@@ -167,6 +176,7 @@ fun VozNavHost(pendingLink: String?, onLinkConsumed: () -> Unit) {
                     url = args?.getString("url").orEmpty(),
                     initialPage = page.takeIf { it > 0 },
                     resumeAt = args?.getString("anchor")?.let { ReadAnchor(it, args.getInt("offset")) },
+                    resume = args?.getBoolean("resume") ?: false,
                 )
             }
             composable("search") { SearchScreen() }

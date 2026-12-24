@@ -145,7 +145,7 @@ fun ThreadFeed(
                     readState = readState,
                     onOpen = {
                         onOpened(thread)
-                        navigator.openThread(thread.url)
+                        navigator.openThread(thread.url, resume = true)
                     },
                     onOpenForum = if (showForum && thread.forumUrl != null) {
                         { navigator.openForum(thread.forumUrl, thread.forumName.orEmpty()) }

@@ -30,6 +30,12 @@ enum class FeedKind(val label: String, val path: String) {
     LATEST("Bài mới", "/whats-new/posts/"),
 }
 
+/** Chỗ đang đọc dở trong một thread: trang, key của dòng đầu tiên đang hiện và độ lệch (px). */
+data class ReadPosition(val page: Int, val key: String?, val offset: Int) {
+    /** Đã đọc qua phần đầu thread ("header" là item tiêu đề ở đầu danh sách). */
+    val isStarted: Boolean get() = page > 1 || (key != null && key != "header")
+}
+
 class VozRepository(
     private val bookmarkDao: BookmarkDao,
     private val historyDao: HistoryDao,
@@ -166,6 +172,17 @@ class VozRepository(
     fun saveReadPosition(threadId: String, page: Int, key: String?, offset: Int) = write {
         bookmarkDao.updateReadPosition(threadId, page, key, offset)
         historyDao.updateReadPosition(threadId, page, key, offset, System.currentTimeMillis())
+    }
+
+    /**
+     * Chỗ đọc dở của một thread: lấy từ lịch sử, không có thì từ bookmark (lịch sử có thể đã bị xoá).
+     * Null nếu chưa đọc hoặc mới ở đầu trang 1. Chờ các lệnh ghi trước đó xong rồi mới đọc.
+     */
+    suspend fun readPosition(threadId: String): ReadPosition? = writeLock.withLock {
+        historyDao.get(threadId)?.let { ReadPosition(it.lastPage, it.lastReadKey, it.lastReadOffset) }
+            ?.takeIf { it.isStarted }
+            ?: bookmarkDao.get(threadId)?.let { ReadPosition(it.lastPage, it.lastReadKey, it.lastReadOffset) }
+                ?.takeIf { it.isStarted }
     }
 
     private val writeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)

@@ -40,6 +40,9 @@ interface BookmarkDao {
     @Query("SELECT EXISTS(SELECT 1 FROM bookmarks WHERE threadId = :id)")
     fun observeIsSaved(id: String): Flow<Boolean>
 
+    @Query("SELECT * FROM bookmarks WHERE threadId = :id")
+    suspend fun get(id: String): BookmarkEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(item: BookmarkEntity)
 
