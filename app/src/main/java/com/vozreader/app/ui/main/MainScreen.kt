@@ -1,5 +1,6 @@
 package com.vozreader.app.ui.main
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -75,6 +76,11 @@ fun MainScreen() {
     // Thanh "voz" + tìm kiếm trượt đi khi cuộn xuống, hàng tab vẫn ghim lại phía trên.
     val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior()
     val expandTopBar: () -> Unit = remember(scrollBehavior) { { scrollBehavior.state.heightOffset = 0f } }
+    // Đang ở tab khác thì Back về Bảng tin trước, ở Bảng tin rồi mới thoát app.
+    BackHandler(enabled = selected != 0) {
+        selected = 0
+        expandTopBar()
+    }
 
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
