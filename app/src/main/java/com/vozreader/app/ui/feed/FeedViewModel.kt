@@ -1,5 +1,6 @@
 package com.vozreader.app.ui.feed
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.vozreader.app.VozApp
@@ -64,7 +65,8 @@ open class BookmarkAwareViewModel : ViewModel() {
     }
 }
 
-class FeedViewModel : BookmarkAwareViewModel() {
+/** [savedState] nhớ loại bảng tin đang chọn qua lúc hệ thống kill app dưới nền. */
+class FeedViewModel(private val savedState: SavedStateHandle) : BookmarkAwareViewModel() {
 
     private val lists: Map<FeedKind, PagedList<ThreadSummary>> = FeedKind.entries.associateWith { kind ->
         PagedList(viewModelScope, key = { it.id }) { page ->
@@ -73,18 +75,25 @@ class FeedViewModel : BookmarkAwareViewModel() {
         }
     }
 
-    private val _kind = MutableStateFlow(FeedKind.HOT)
+    private val _kind = MutableStateFlow(
+        FeedKind.entries.firstOrNull { it.name == savedState.get<String>(KIND) } ?: FeedKind.HOT,
+    )
     val kind: StateFlow<FeedKind> = _kind.asStateFlow()
 
     fun list(kind: FeedKind): PagedList<ThreadSummary> = lists.getValue(kind)
 
     fun select(kind: FeedKind) {
         _kind.value = kind
+        savedState[KIND] = kind.name
         lists.getValue(kind).ensureLoaded()
     }
 
     init {
-        lists.getValue(FeedKind.HOT).ensureLoaded()
+        lists.getValue(_kind.value).ensureLoaded()
         retryAfterVerification(*lists.values.toTypedArray())
+    }
+
+    private companion object {
+        const val KIND = "feed_kind"
     }
 }

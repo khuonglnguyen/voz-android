@@ -95,6 +95,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
 import com.vozreader.app.VozApp
@@ -136,7 +137,9 @@ import kotlin.math.abs
 @Composable
 fun ThreadScreen(url: String, initialPage: Int?, resumeAt: ReadAnchor? = null, resume: Boolean = false) {
     val navigator = LocalNavigator.current
-    val vm: ThreadViewModel = viewModel(key = "$url#$initialPage") { ThreadViewModel(url, initialPage, resumeAt, resume) }
+    val vm: ThreadViewModel = viewModel(key = "$url#$initialPage") {
+        ThreadViewModel(createSavedStateHandle(), url, initialPage, resumeAt, resume)
+    }
     val state by vm.state.collectAsStateWithLifecycle()
     val saved by vm.isSaved.collectAsStateWithLifecycle()
     val settings = VozApp.instance.settings
@@ -270,11 +273,10 @@ fun ThreadScreen(url: String, initialPage: Int?, resumeAt: ReadAnchor? = null, r
     // Tải xong trang mới: cuộn tới chỗ đang đọc dở / post được nhắc (nếu có), không thì lên đầu.
     // Nhớ lần tải đã xử lý: khi xem ảnh hay mở thread khác rồi back về, màn này vào lại composition
     // và LaunchedEffect chạy lại. Không có dòng này thì danh sách bị kéo về đầu trang.
-    var scrolledLoadId by rememberSaveable { mutableIntStateOf(0) }
     LaunchedEffect(state.loadId) {
         if (page == null) return@LaunchedEffect
-        if (state.loadId == scrolledLoadId) return@LaunchedEffect
-        scrolledLoadId = state.loadId
+        if (state.loadId == vm.scrolledLoadId) return@LaunchedEffect
+        vm.scrolledLoadId = state.loadId
         val anchor = state.anchor
         val anchorIdx = anchor?.let { a ->
             when (a.key) {

@@ -28,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.vozreader.app.data.local.HistoryEntity
 import com.vozreader.app.data.model.ThreadSummary
@@ -46,7 +47,7 @@ import com.vozreader.app.ui.components.ThreadCardSkeleton
 import com.vozreader.app.ui.components.readStateOf
 
 @Composable
-fun FeedTab(vm: FeedViewModel = viewModel()) {
+fun FeedTab(vm: FeedViewModel = viewModel { FeedViewModel(createSavedStateHandle()) }) {
     val kind by vm.kind.collectAsStateWithLifecycle()
     // Mỗi loại bảng tin giữ vị trí cuộn riêng. Dùng SaveableStateHolder (không phải remember)
     // để vị trí cuộn còn nguyên khi mở bài viết rồi back về, lúc đó màn chính đã rời composition.

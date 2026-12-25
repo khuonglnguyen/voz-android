@@ -1,5 +1,6 @@
 package com.vozreader.app.ui
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -34,9 +35,10 @@ class PagedList<T>(
 
     fun refresh() {
         job?.cancel()
-        _state.update { it.copy(isRefreshing = true, error = null) }
+        // Lần tải thêm vừa bị huỷ (nếu có) không tự tắt isLoading nữa, nên tắt ở đây.
+        _state.update { it.copy(isRefreshing = true, isLoading = false, error = null) }
         job = scope.launch {
-            runCatching { load(1) }
+            fetch(1)
                 .onSuccess { r ->
                     _state.value = ListState(r.items.distinctBy(key), r.page, r.totalPages)
                 }
@@ -50,7 +52,7 @@ class PagedList<T>(
         if (s.page == 0) { refresh(); return }
         _state.update { it.copy(isLoading = true, error = null) }
         job = scope.launch {
-            runCatching { load(s.page + 1) }
+            fetch(s.page + 1)
                 .onSuccess { r ->
                     _state.update { cur ->
                         val seen = cur.items.mapTo(HashSet()) { key(it) }
@@ -64,6 +66,15 @@ class PagedList<T>(
                 }
                 .onFailure { e -> _state.update { it.copy(isLoading = false, error = e) } }
         }
+    }
+
+    /** Tải một trang; bị huỷ (do làm mới giữa chừng) thì huỷ luôn, không báo thành lỗi. */
+    private suspend fun fetch(page: Int): Result<PageResult<T>> = try {
+        Result.success(load(page))
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
     }
 
     /** Thử lại sau lỗi: lỗi ở trang đầu thì tải lại từ đầu. */

@@ -1,5 +1,6 @@
 package com.vozreader.app.ui.thread
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.vozreader.app.VozApp
@@ -73,10 +74,18 @@ sealed interface QuoteState {
 /** Chỗ đang đọc trong một trang: key của item đầu tiên đang hiện trong LazyColumn và độ lệch (px). */
 data class ReadAnchor(val key: String, val offset: Int)
 
+// Khoá trong SavedStateHandle. Có tiền tố vì handle chứa sẵn các tham số route (url, page, anchor...).
+private const val READ_URL = "read_url"
+private const val READ_PAGE = "read_page"
+private const val READ_KEY = "read_key"
+private const val READ_OFFSET = "read_offset"
+
 private val THREAD_ID = Regex("""/t/[^/]*\.(\d+)""")
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ThreadViewModel(
+    /** Giữ chỗ đang đọc qua lúc hệ thống kill app dưới nền. */
+    private val savedState: SavedStateHandle,
     private val initialUrl: String,
     private val initialPage: Int?,
     resumeAt: ReadAnchor? = null,
@@ -88,7 +97,10 @@ class ThreadViewModel(
     private val _state = MutableStateFlow(ThreadUiState())
     val state: StateFlow<ThreadUiState> = _state.asStateFlow()
 
-    private val threadId = MutableStateFlow(THREAD_ID.find(initialUrl)?.groupValues?.get(1))
+    /** URL thread đã lưu lại trước khi app bị kill; null nếu là mở mới. */
+    private val restoredUrl: String? = savedState[READ_URL]
+
+    private val threadId = MutableStateFlow(THREAD_ID.find(restoredUrl ?: initialUrl)?.groupValues?.get(1))
 
     val isSaved: StateFlow<Boolean> = threadId
         .flatMapLatest { id -> if (id == null) flowOf(false) else repo.isBookmarked(id) }
@@ -112,9 +124,16 @@ class ThreadViewModel(
     private var lastRefresh: Int? = null
     /** Vừa tự mở ở chỗ đọc dở, chưa báo cho người dùng. */
     private var resumeNotice = false
+    /** [ThreadUiState.loadId] mà UI đã cuộn xong. Để ở đây để app bị kill thì reset cùng loadId. */
+    var scrolledLoadId = 0
 
     init {
-        if (resume) {
+        val restoredPage: Int? = savedState[READ_PAGE]
+        if (restoredUrl != null && restoredPage != null) {
+            // App vừa bị kill rồi mở lại: về đúng chỗ đang đọc, không phải chỗ lúc mở thread.
+            val key: String? = savedState[READ_KEY]
+            load(restoredPage, key?.let { ReadAnchor(it, savedState[READ_OFFSET] ?: 0) })
+        } else if (resume) {
             // Phải tra trước khi tải: tải xong là recordVisit ghi đè trang đang đọc.
             viewModelScope.launch {
                 val pos = threadId.value?.let { repo.readPosition(it) }
@@ -217,7 +236,7 @@ class ThreadViewModel(
         _state.update { it.copy(loading = true, error = null, appending = false, prepending = false) }
         job = viewModelScope.launch {
             // Lần đầu mở URL gốc (có thể là /goto/post, /post-123, /latest); sau đó đi theo số trang.
-            val url = _state.value.first?.url ?: initialUrl
+            val url = _state.value.first?.url ?: restoredUrl ?: initialUrl
             fetch(url, page)
                 .onSuccess { p ->
                     _state.update {
@@ -285,7 +304,12 @@ class ThreadViewModel(
      * cùng thread có thể đã ghi đè.
      */
     fun saveReadPosition(page: Int, anchor: ReadAnchor?) {
-        val id = _state.value.first?.threadId ?: return
+        val first = _state.value.first ?: return
+        savedState[READ_URL] = first.url
+        savedState[READ_PAGE] = page
+        savedState[READ_KEY] = anchor?.key
+        savedState[READ_OFFSET] = anchor?.offset ?: 0
+        val id = first.threadId ?: return
         repo.saveReadPosition(id, page, anchor?.key, anchor?.offset ?: 0)
     }
 

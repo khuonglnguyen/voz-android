@@ -50,7 +50,9 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.vozreader.app.data.model.ThreadSummary
@@ -70,7 +72,8 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import java.net.URLEncoder
 
-class SearchViewModel : BookmarkAwareViewModel() {
+/** [savedState] nhớ từ khoá đã tìm, để tìm lại sau khi hệ thống kill app dưới nền. */
+class SearchViewModel(private val savedState: SavedStateHandle) : BookmarkAwareViewModel() {
     var query: String = ""
         private set
     private var resolvedUrl: String? = null
@@ -81,6 +84,7 @@ class SearchViewModel : BookmarkAwareViewModel() {
         val text = q.trim()
         if (text.isEmpty()) return
         query = text
+        savedState[QUERY] = text
         resolvedUrl = null
         list = PagedList<ThreadSummary>(viewModelScope, key = { it.id }) { page ->
             val r = repo.search(text, page, resolvedUrl)
@@ -90,17 +94,22 @@ class SearchViewModel : BookmarkAwareViewModel() {
     }
 
     init {
+        savedState.get<String>(QUERY)?.let { search(it) }
         viewModelScope.launch {
             VerificationBus.passed.drop(1).collect {
                 list?.takeIf { it.state.value.error is CloudflareChallengeException }?.retry()
             }
         }
     }
+
+    private companion object {
+        const val QUERY = "search_query"
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SearchScreen(vm: SearchViewModel = viewModel()) {
+fun SearchScreen(vm: SearchViewModel = viewModel { SearchViewModel(createSavedStateHandle()) }) {
     val navigator = LocalNavigator.current
     var text by rememberSaveable { mutableStateOf(vm.query) }
     val focus = remember { FocusRequester() }
