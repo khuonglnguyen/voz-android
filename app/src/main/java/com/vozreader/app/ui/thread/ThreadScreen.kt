@@ -132,6 +132,7 @@ import com.vozreader.app.ui.components.RefreshBox
 import com.vozreader.app.ui.components.ScrollFab
 import com.vozreader.app.ui.components.Tag
 import com.vozreader.app.ui.components.ThreadSkeleton
+import com.vozreader.app.ui.components.blurDialogProperties
 import com.vozreader.app.ui.components.contentType
 import com.vozreader.app.ui.theme.LocalReadingStyle
 import com.vozreader.app.ui.theme.card
@@ -1094,6 +1095,7 @@ private fun PagePickerDialog(current: Int, total: Int, onDismiss: () -> Unit, on
     var text by rememberSaveable { mutableStateOf(current.toString()) }
     AlertDialog(
         onDismissRequest = onDismiss,
+        properties = blurDialogProperties(),
         title = { Text("Đến trang") },
         text = {
             Column {

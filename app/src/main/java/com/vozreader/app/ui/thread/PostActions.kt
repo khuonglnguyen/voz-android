@@ -46,6 +46,8 @@ import com.vozreader.app.ui.components.Avatar
 import com.vozreader.app.ui.components.GroupGap
 import com.vozreader.app.ui.components.GroupItem
 import com.vozreader.app.ui.components.ScreenMargin
+import com.vozreader.app.ui.components.SheetBlur
+import com.vozreader.app.ui.components.blurDialogProperties
 import com.vozreader.app.ui.theme.page
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
@@ -110,6 +112,7 @@ fun PostActionsSheet(
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.page,
     ) {
+        SheetBlur(sheetState)
         Column(
             Modifier.navigationBarsPadding().padding(horizontal = ScreenMargin).padding(bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(GroupGap),
@@ -161,6 +164,7 @@ fun SelectTextDialog(post: Post, onDismiss: () -> Unit) {
     val copy = rememberCopier()
     AlertDialog(
         onDismissRequest = onDismiss,
+        properties = blurDialogProperties(),
         title = { Text("Bài của ${post.authorName}", maxLines = 1, overflow = TextOverflow.Ellipsis) },
         text = {
             SelectionContainer {

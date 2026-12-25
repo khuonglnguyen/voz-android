@@ -32,6 +32,7 @@ import com.vozreader.app.ui.components.Avatar
 import com.vozreader.app.ui.components.ErrorView
 import com.vozreader.app.ui.components.LocalQuoteHandler
 import com.vozreader.app.ui.components.PostContent
+import com.vozreader.app.ui.components.SheetBlur
 import com.vozreader.app.ui.theme.LocalReadingStyle
 import com.vozreader.app.ui.theme.card
 
@@ -57,6 +58,7 @@ fun QuoteSheet(
         // Cùng màu với card bài viết để quote, code bên trong nổi lên như trong thread.
         containerColor = MaterialTheme.colorScheme.card,
     ) {
+        SheetBlur(sheetState)
         Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
             when (state) {
                 is QuoteState.Loading -> Box(

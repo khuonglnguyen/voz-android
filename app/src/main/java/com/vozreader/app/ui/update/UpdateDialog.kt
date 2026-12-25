@@ -21,11 +21,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.vozreader.app.BuildConfig
 import com.vozreader.app.VozApp
 import com.vozreader.app.data.update.UpdateState
+import com.vozreader.app.ui.components.blurDialogProperties
 
 /** Hộp thoại cập nhật, đặt ở gốc giao diện để hiện trên mọi màn hình. */
 @Composable
@@ -44,6 +44,7 @@ fun UpdateDialog() {
 
         is UpdateState.Available -> AlertDialog(
             onDismissRequest = updater::dismiss,
+            properties = blurDialogProperties(),
             title = { Text("Có bản mới ${s.info.versionName}") },
             text = {
                 Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
@@ -70,7 +71,7 @@ fun UpdateDialog() {
 
         is UpdateState.Downloading -> AlertDialog(
             onDismissRequest = {},
-            properties = DialogProperties(dismissOnClickOutside = false),
+            properties = blurDialogProperties(dismissOnClickOutside = false),
             title = { Text("Đang tải bản ${s.info.versionName}") },
             text = {
                 Column {
@@ -91,6 +92,7 @@ fun UpdateDialog() {
 
         is UpdateState.ReadyToInstall -> AlertDialog(
             onDismissRequest = updater::dismiss,
+            properties = blurDialogProperties(),
             title = { Text("Đã tải xong bản ${s.info.versionName}") },
             text = {
                 Text(
@@ -108,6 +110,7 @@ fun UpdateDialog() {
 
         is UpdateState.Failed -> AlertDialog(
             onDismissRequest = updater::dismiss,
+            properties = blurDialogProperties(),
             title = { Text("Cập nhật") },
             text = { Text(s.message) },
             confirmButton = {
