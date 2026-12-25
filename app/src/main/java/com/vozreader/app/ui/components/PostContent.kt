@@ -23,12 +23,15 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -167,12 +170,28 @@ private fun PostImage(block: ContentBlock.Image, onImageClick: (String) -> Unit)
         else ImageRequest.Builder(context).data(block.url).networkCachePolicy(CachePolicy.DISABLED).build()
     }
     if (failed) {
-        Box(
+        // Thường chỉ do rớt mạng nên chạm là tải lại; ảnh chết thật thì còn nút mở trình duyệt.
+        val tint = MaterialTheme.colorScheme.onSurfaceVariant
+        Row(
             Modifier.fillMaxWidth().height(60.dp).clip(RoundedCornerShape(8.dp))
                 .background(MaterialTheme.colorScheme.surfaceVariant)
-                .clickable { navigator.openExternal(block.url) },
-            contentAlignment = Alignment.Center,
-        ) { Text("Không tải được ảnh – bấm để mở", fontSize = 13.sp) }
+                // Đã chủ động chạm thì tải luôn, kể cả khi vừa chuyển sang chế độ tiết kiệm dữ liệu.
+                .clickable { allowNetwork = true; failed = false }
+                .padding(start = 14.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Outlined.Refresh, null, tint = tint, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(10.dp))
+            Text(
+                "Không tải được ảnh – chạm để tải lại",
+                fontSize = 13.sp,
+                color = tint,
+                modifier = Modifier.weight(1f),
+            )
+            IconButton(onClick = { navigator.openExternal(block.url) }) {
+                Icon(Icons.AutoMirrored.Outlined.OpenInNew, "Mở trình duyệt", tint = tint, modifier = Modifier.size(20.dp))
+            }
+        }
         return
     }
     val r = ratio
