@@ -14,6 +14,7 @@ import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.crossfade
 import com.vozreader.app.data.local.AppDatabase
 import com.vozreader.app.data.local.Settings
+import com.vozreader.app.data.media.ImageSaver
 import com.vozreader.app.data.net.NetworkMonitor
 import com.vozreader.app.data.net.VozClient
 import com.vozreader.app.data.repo.VozRepository
@@ -29,6 +30,8 @@ class VozApp : Application(), SingletonImageLoader.Factory {
         private set
     lateinit var network: NetworkMonitor
         private set
+    lateinit var imageSaver: ImageSaver
+        private set
 
     override fun onCreate() {
         super.onCreate()
@@ -39,6 +42,7 @@ class VozApp : Application(), SingletonImageLoader.Factory {
         val db = AppDatabase.create(this)
         repository = VozRepository(db.bookmarks(), db.history())
         updater = AppUpdater(this)
+        imageSaver = ImageSaver(this)
     }
 
     // Coil dùng chung OkHttp (cùng User-Agent và cookie) để tải được ảnh qua proxy của voz.

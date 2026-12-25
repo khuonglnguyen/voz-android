@@ -9,7 +9,7 @@
 - **Bảng tin** kiểu News Feed: Nổi bật / Thịnh hành / Mới (lấy từ `/feeds/*`, có ảnh và đoạn xem trước, lượt Ưng/Gạch) và Bài mới (`/whats-new/posts`). Cuộn vô tận, kéo để làm mới.
 - **Box**: danh sách chuyên mục như mục "Nhóm" của Facebook → danh sách thread của từng box.
 - **Đọc thread**: mỗi bài là một card với avatar, quote thu gọn được, spoiler, code, smilie inline, video YouTube, link preview, cảm xúc. Thanh chuyển trang (đầu/trước/sau/cuối, nhảy tới trang). Bấm vào quote để nhảy tới bài gốc.
-- **Xem ảnh toàn màn hình**: vuốt giữa các ảnh của trang, chụm hoặc nhấp đúp để phóng to.
+- **Xem ảnh toàn màn hình**: vuốt giữa các ảnh của trang, chụm hoặc nhấp đúp để phóng to, lưu ảnh gốc về máy (`Pictures/Voz Reader`).
 - **Lưu thread** (Room): nhớ trang đang đọc dở để mở lại đúng chỗ. Vuốt sang ngang để xoá, có nút Hoàn tác.
 - **Lịch sử đọc**: tự ghi lại mọi thread đã mở kèm chỗ đọc dở. Trên bảng tin và box, thread đã đọc bị làm mờ, thread có bài mới hiện nhãn "+N bài mới".
 - **Nhấn giữ bài viết**: sao chép nội dung, chọn một phần văn bản, sao chép/chia sẻ link bài, xem trang cá nhân.
