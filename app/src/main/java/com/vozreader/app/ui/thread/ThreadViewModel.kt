@@ -167,7 +167,7 @@ class ThreadViewModel(
         job?.cancel()
         _state.update { it.copy(loading = true, error = null) }
         job = viewModelScope.launch {
-            fetch(base.url, target)
+            fetch(base.url, target, fresh = true)
                 .onSuccess { p ->
                     _state.update { st ->
                         if (st.pages.any { it.page == p.page }) {
@@ -258,8 +258,8 @@ class ThreadViewModel(
     }
 
     /** Tải một trang; bị huỷ (do nhảy trang khác) thì huỷ luôn, không báo thành lỗi. */
-    private suspend fun fetch(url: String, page: Int?): Result<ThreadPage> = try {
-        Result.success(repo.thread(url, page))
+    private suspend fun fetch(url: String, page: Int?, fresh: Boolean = false): Result<ThreadPage> = try {
+        Result.success(repo.thread(url, page, fresh))
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {

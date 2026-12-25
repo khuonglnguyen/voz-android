@@ -1,5 +1,6 @@
 package com.vozreader.app.data.repo
 
+import android.os.SystemClock
 import com.vozreader.app.data.local.BookmarkDao
 import com.vozreader.app.data.local.BookmarkEntity
 import com.vozreader.app.data.local.HistoryDao
@@ -40,6 +41,7 @@ class VozRepository(
     private val bookmarkDao: BookmarkDao,
     private val historyDao: HistoryDao,
 ) {
+    private val threadPages = ThreadPageCache(SystemClock::elapsedRealtime)
 
     suspend fun forums(): List<ForumCategory> = parse(VozClient.fetch("/")) { VozParser.parseForums(it) }
 
@@ -58,14 +60,20 @@ class VozRepository(
         return parse(VozClient.fetch(url)) { VozParser.parseThreadList(it) }
     }
 
-    /** [page] = null: mở đúng URL (vd /goto/post?id=..., /t/x.1/post-2, /latest). */
-    suspend fun thread(threadUrl: String, page: Int?): ThreadPage {
+    /**
+     * [page] = null: mở đúng URL (vd /goto/post?id=..., /t/x.1/post-2, /latest).
+     * [fresh]: người dùng chủ động tải lại, bỏ qua bản đang giữ trong RAM.
+     */
+    suspend fun thread(threadUrl: String, page: Int?, fresh: Boolean = false): ThreadPage {
+        if (!fresh) threadPages.get(threadUrl, page)?.let { return it }
         val url = if (page == null) threadUrl else {
             val base = threadBase(threadUrl)
             if (page <= 1) base else "${base}page-$page"
         }
-        return parse(VozClient.fetch(url)) { VozParser.parseThread(it, url) }
+        return parse(VozClient.fetch(url)) { VozParser.parseThread(it, url) }.also(threadPages::put)
     }
+
+    fun clearThreadPages() = threadPages.clear()
 
     /** Một bài viết bất kỳ theo id (mở trang chứa nó qua /goto/post rồi lấy đúng bài). */
     suspend fun post(postId: String): Post? =
@@ -102,9 +110,15 @@ class VozRepository(
      * Bấm mở thread từ danh sách: ghi nhận số trả lời đang thấy, để khi quay lại danh sách
      * thread này hiện là đã đọc và lần sau có bài mới thì biết là bao nhiêu.
      */
-    fun markOpened(t: ThreadSummary) = write {
-        val now = System.currentTimeMillis()
+    fun markOpened(t: ThreadSummary) {
         val replies = exactCount(t.replies)
+        // Làm ngay chứ không xếp hàng cùng các lệnh ghi: màn thread mở liền sau đó sẽ đọc cache.
+        threadPages.dropIfOutdated(t.id, replies, t.lastPage)
+        write { upsertOpened(t, replies) }
+    }
+
+    private suspend fun upsertOpened(t: ThreadSummary, replies: Int?) {
+        val now = System.currentTimeMillis()
         val pages = t.lastPage ?: 1
         val old = historyDao.get(t.id)
         historyDao.upsert(

@@ -231,6 +231,7 @@ fun MenuTab() {
                             loader.diskCache?.clear()
                         }
                         VozClient.http.cache?.evictAll()
+                        VozApp.instance.repository.clearThreadPages()
                     }
                     CookieManager.getInstance().removeAllCookies(null)
                     Toast.makeText(context, "Đã xoá bộ nhớ đệm và cookie", Toast.LENGTH_SHORT).show()
