@@ -4,7 +4,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
@@ -24,8 +23,6 @@ import org.jsoup.nodes.TextNode
  */
 object ContentParser {
 
-    private val LINK_COLOR = Color(0xFF1877F2)
-    private val linkStyles = TextLinkStyles(style = SpanStyle(color = LINK_COLOR))
     private val COLOR_RGB = Regex("""rgb\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)""")
     private val COLOR_HEX = Regex("""#([0-9a-fA-F]{6}|[0-9a-fA-F]{3})\b""")
     private val YOUTUBE_ID = Regex("""(?:youtube(?:-nocookie)?\.com/(?:embed/|watch\?v=|shorts/)|youtu\.be/)([\w-]{6,})""")
@@ -329,7 +326,8 @@ object ContentParser {
                 linkContext = prev
                 return
             }
-            sb.pushLink(LinkAnnotation.Url(href, linkStyles))
+            // Không gắn màu ở đây: màu link theo theme, giao diện tô lúc vẽ (xem RichText).
+            sb.pushLink(LinkAnnotation.Url(href))
             val before = sb.length
             walkChildren(el)
             if (sb.length == before) appendText(href)

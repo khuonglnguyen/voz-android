@@ -16,7 +16,7 @@ android {
 
     defaultConfig {
         applicationId = "com.vozreader.app"
-        minSdk = 26
+        minSdk = 35
         targetSdk = 37
         versionCode = 11
         versionName = "1.0.10"
@@ -59,6 +59,16 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+    }
+}
+
+kotlin {
+    compilerOptions {
+        // Giao diện dùng nhiều component Material 3 Expressive, vài cái còn gắn nhãn thử nghiệm.
+        optIn.addAll(
+            "androidx.compose.material3.ExperimentalMaterial3Api",
+            "androidx.compose.material3.ExperimentalMaterial3ExpressiveApi",
+        )
     }
 }
 

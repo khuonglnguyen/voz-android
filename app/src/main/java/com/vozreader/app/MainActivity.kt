@@ -7,11 +7,15 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.vozreader.app.data.local.ReadingFont
@@ -21,6 +25,7 @@ import com.vozreader.app.ui.theme.LocalReadingStyle
 import com.vozreader.app.ui.theme.ReadingStyle
 import com.vozreader.app.ui.theme.VozTheme
 import com.vozreader.app.ui.theme.isDark
+import com.vozreader.app.ui.theme.page
 import com.vozreader.app.ui.update.UpdateDialog
 
 class MainActivity : ComponentActivity() {
@@ -68,10 +73,13 @@ class MainActivity : ComponentActivity() {
                     LocalReadingStyle provides reading,
                     LocalDataSaver provides (dataSaver && metered),
                 ) {
-                    VozNavHost(
-                        pendingLink = pendingLink.value,
-                        onLinkConsumed = { pendingLink.value = null },
-                    )
+                    // Nền chung phía sau các màn, thấy được lúc màn hình mờ dần khi chuyển.
+                    Surface(color = MaterialTheme.colorScheme.page, modifier = Modifier.fillMaxSize()) {
+                        VozNavHost(
+                            pendingLink = pendingLink.value,
+                            onLinkConsumed = { pendingLink.value = null },
+                        )
+                    }
                     UpdateDialog()
                 }
             }

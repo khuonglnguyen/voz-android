@@ -4,9 +4,14 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import androidx.compose.animation.AnimatedContentTransitionScope.SlideDirection
-import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.activity.BackEventCompat
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -116,7 +121,18 @@ object VerificationBus {
     fun notifyPassed() { _passed.value++ }
 }
 
-private fun <T> navTween() = tween<T>(durationMillis = 250, easing = FastOutSlowInEasing)
+/** Chuyển màn kiểu trượt ngang: màn trên trượt hết chiều rộng, màn dưới trôi theo một phần tư và tối nhẹ. */
+private fun <T> navTween() = tween<T>(durationMillis = 300, easing = EmphasizedDecelerate)
+private val EmphasizedDecelerate = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
+
+/** Vuốt back: tuyến tính để màn hình bám đúng ngón tay. */
+private fun <T> dragTween() = tween<T>(durationMillis = 300, easing = LinearEasing)
+
+/** Độ rõ của màn nằm dưới lúc bị che, để tách lớp với màn đang trượt. */
+private const val UNDER_ALPHA = 0.5f
+
+/** Hướng trượt theo mép bắt đầu vuốt: từ mép trái thì sang phải, từ mép phải thì sang trái. */
+private fun dragDirection(edge: Int) = if (edge == BackEventCompat.EDGE_RIGHT) -1 else 1
 
 @Composable
 fun VozNavHost(pendingLink: String?, onLinkConsumed: () -> Unit) {
@@ -138,14 +154,25 @@ fun VozNavHost(pendingLink: String?, onLinkConsumed: () -> Unit) {
 
     CompositionLocalProvider(LocalNavigator provides navigator, LocalUriHandler provides uriHandler) {
         // Mặc định Navigation dùng hiệu ứng mờ dần 700ms, cảm giác rất ì.
-        // Đổi sang trượt ngang 250ms như ứng dụng Facebook.
+        // predictivePop* chạy theo ngón tay khi vuốt back; pop* dùng cho nút Back và nút ← trên thanh tiêu đề.
         NavHost(
             navController = nav,
             startDestination = "main",
-            enterTransition = { slideIntoContainer(SlideDirection.Start, navTween()) },
-            exitTransition = { slideOutOfContainer(SlideDirection.Start, navTween()) { it / 4 } },
-            popEnterTransition = { slideIntoContainer(SlideDirection.End, navTween()) { it / 4 } },
-            popExitTransition = { slideOutOfContainer(SlideDirection.End, navTween()) },
+            enterTransition = { slideInHorizontally(navTween()) { it } },
+            exitTransition = {
+                slideOutHorizontally(navTween()) { -it / 4 } + fadeOut(navTween(), targetAlpha = UNDER_ALPHA)
+            },
+            popEnterTransition = {
+                slideInHorizontally(navTween()) { -it / 4 } + fadeIn(navTween(), initialAlpha = UNDER_ALPHA)
+            },
+            popExitTransition = { slideOutHorizontally(navTween()) { it } },
+            predictivePopEnterTransition = { edge ->
+                slideInHorizontally(dragTween()) { -it / 4 * dragDirection(edge) } +
+                    fadeIn(dragTween(), initialAlpha = UNDER_ALPHA)
+            },
+            predictivePopExitTransition = { edge ->
+                slideOutHorizontally(dragTween()) { it * dragDirection(edge) }
+            },
         ) {
             composable("main") { MainScreen() }
             composable(

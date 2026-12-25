@@ -1,13 +1,10 @@
 package com.vozreader.app.ui.thread
 
 import android.content.ClipData
-import android.os.Build
-import android.widget.Toast
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -23,8 +20,7 @@ import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -39,8 +35,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -49,6 +43,10 @@ import com.vozreader.app.data.model.Post
 import com.vozreader.app.data.net.VOZ_BASE
 import com.vozreader.app.ui.LocalNavigator
 import com.vozreader.app.ui.components.Avatar
+import com.vozreader.app.ui.components.GroupGap
+import com.vozreader.app.ui.components.GroupItem
+import com.vozreader.app.ui.components.ScreenMargin
+import com.vozreader.app.ui.theme.page
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 
@@ -72,27 +70,22 @@ fun List<ContentBlock>.plainText(): String = joinToString("\n\n") { b ->
     }
 }.trim()
 
-/** Chép chữ vào clipboard. Android 13+ tự hiện thông báo đã chép nên chỉ hiện Toast ở máy cũ. */
+/** Chép chữ vào clipboard. Hệ thống tự hiện thông báo đã chép. */
 @Composable
 private fun rememberCopier(): (String) -> Unit {
     val clipboard = LocalClipboard.current
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    return remember(clipboard, context, scope) {
+    return remember(clipboard, scope) {
         { text ->
             // UNDISPATCHED: chép ngay, vì sheet gọi hàm này rồi đóng luôn và scope của nó bị huỷ theo.
             scope.launch(start = CoroutineStart.UNDISPATCHED) {
                 clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("Voz", text)))
-                if (Build.VERSION.SDK_INT < 33) {
-                    Toast.makeText(context, "Đã sao chép", Toast.LENGTH_SHORT).show()
-                }
             }
         }
     }
 }
 
 /** Menu khi nhấn giữ một bài viết (hoặc bấm nút ⋮ trên đầu bài). */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PostActionsSheet(
     post: Post,
@@ -112,32 +105,41 @@ fun PostActionsSheet(
         scope.launch { sheetState.hide() }.invokeOnCompletion { onDismiss(); action() }
     }
 
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
-        Column(Modifier.navigationBarsPadding().padding(bottom = 8.dp)) {
-            Row(Modifier.padding(horizontal = 20.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.page,
+    ) {
+        Column(
+            Modifier.navigationBarsPadding().padding(horizontal = ScreenMargin).padding(bottom = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(GroupGap),
+        ) {
+            Row(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Avatar(post.authorAvatar, post.authorName, 36.dp)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(post.authorName, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(post.authorName, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
                         listOfNotNull(post.number, post.time).joinToString(" · "),
-                        fontSize = 12.sp,
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
-            HorizontalDivider(Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
-            SheetItem(Icons.Outlined.ContentCopy, "Sao chép nội dung") {
+            val count = if (post.authorUrl != null) 6 else 5
+            SheetItem(0, count, Icons.Outlined.ContentCopy, "Sao chép nội dung") {
                 closeThen { copy(post.blocks.plainText()) }
             }
-            SheetItem(Icons.Outlined.TextFields, "Chọn văn bản để sao chép") { closeThen(onSelectText) }
-            SheetItem(Icons.Outlined.Link, "Sao chép link bài viết") { closeThen { copy(post.link) } }
-            SheetItem(Icons.Outlined.Share, "Chia sẻ bài viết") {
+            SheetItem(1, count, Icons.Outlined.TextFields, "Chọn văn bản để sao chép") { closeThen(onSelectText) }
+            SheetItem(2, count, Icons.Outlined.Link, "Sao chép link bài viết") { closeThen { copy(post.link) } }
+            SheetItem(3, count, Icons.Outlined.Share, "Chia sẻ bài viết") {
                 closeThen { navigator.share("${post.authorName} · $threadTitle", post.link) }
             }
-            SheetItem(Icons.Outlined.FilterList, "Chỉ xem bài của ${post.authorName}") { closeThen(onFilterAuthor) }
+            SheetItem(4, count, Icons.Outlined.FilterList, "Chỉ xem bài của ${post.authorName}") {
+                closeThen(onFilterAuthor)
+            }
             if (post.authorUrl != null) {
-                SheetItem(Icons.Outlined.Person, "Xem trang cá nhân của ${post.authorName}") {
+                SheetItem(5, count, Icons.Outlined.Person, "Xem trang cá nhân của ${post.authorName}") {
                     closeThen { navigator.openExternal(post.authorUrl) }
                 }
             }
@@ -146,14 +148,9 @@ fun PostActionsSheet(
 }
 
 @Composable
-private fun SheetItem(icon: ImageVector, label: String, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 24.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(icon, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.width(20.dp))
-        Text(label, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+private fun SheetItem(index: Int, count: Int, icon: ImageVector, label: String, onClick: () -> Unit) {
+    GroupItem(index, count, onClick, leading = { Icon(icon, null) }) {
+        Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -176,8 +173,8 @@ fun SelectTextDialog(post: Post, onDismiss: () -> Unit) {
             }
         },
         confirmButton = {
-            TextButton(onClick = { copy(text); onDismiss() }) { Text("Sao chép tất cả") }
+            TextButton(shapes = ButtonDefaults.shapes(), onClick = { copy(text); onDismiss() }) { Text("Sao chép tất cả") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Đóng") } },
+        dismissButton = { TextButton(shapes = ButtonDefaults.shapes(), onClick = onDismiss) { Text("Đóng") } },
     )
 }

@@ -3,8 +3,8 @@ package com.vozreader.app.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,16 +15,19 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowRight
+import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PushPin
-import androidx.compose.material.icons.filled.ThumbDown
-import androidx.compose.material.icons.filled.ThumbUp
-import androidx.compose.material.icons.outlined.Bookmark
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material.icons.outlined.ThumbDown
+import androidx.compose.material.icons.outlined.ThumbUp
+import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -35,15 +38,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.vozreader.app.data.local.HistoryEntity
 import com.vozreader.app.data.local.exactCount
 import com.vozreader.app.data.model.ThreadSummary
-import com.vozreader.app.ui.theme.ReactionDown
-import com.vozreader.app.ui.theme.ReactionUp
+import com.vozreader.app.ui.theme.card
+import com.vozreader.app.ui.theme.inset
 
 /** Trạng thái đọc của một thread trong danh sách, so với lịch sử đọc. */
 @Immutable
@@ -66,7 +69,7 @@ fun readStateOf(thread: ThreadSummary, h: HistoryEntity?): ReadState {
     return if (pages > h.totalPages) ReadState.HasNew(null) else ReadState.Read
 }
 
-/** Card kiểu bài đăng Facebook cho một thread trong bảng tin. */
+/** Card của một thread trong bảng tin / box. */
 @Composable
 fun ThreadCard(
     thread: ThreadSummary,
@@ -75,72 +78,54 @@ fun ThreadCard(
     onOpenForum: (() -> Unit)?,
     onToggleSave: () -> Unit,
     onShare: () -> Unit,
+    modifier: Modifier = Modifier,
     readState: ReadState = ReadState.Unread,
 ) {
     // Thread đã đọc và không có gì mới thì làm mờ tiêu đề, như link đã bấm.
     val dimmed = readState == ReadState.Read
-    Surface(color = MaterialTheme.colorScheme.surface) {
-        Column(Modifier.fillMaxWidth()) {
-            Column(Modifier.clickable(onClick = onOpen).padding(top = 12.dp)) {
-                CardHeader(thread, onOpenForum)
-                Spacer(Modifier.size(8.dp))
-                ThreadTitle(thread, Modifier.padding(horizontal = 12.dp), dimmed = dimmed)
-                thread.preview?.let { p ->
-                    if (!p.isLink && !p.text.isNullOrBlank()) {
-                        Text(
-                            p.text,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = if (dimmed) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified,
-                            maxLines = 5,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-                        )
-                    }
-                    if (p.isLink) {
-                        Spacer(Modifier.size(8.dp))
-                        LinkPreviewBox(
-                            imageUrl = p.imageUrl,
-                            siteName = p.siteName,
-                            text = p.text,
-                        )
-                    } else if (p.imageUrl != null) {
-                        Spacer(Modifier.size(8.dp))
-                        FeedImage(p.imageUrl)
-                    }
-                }
-                Spacer(Modifier.size(10.dp))
-                StatsRow(thread, readState as? ReadState.HasNew)
-            }
-            HorizontalDivider(
-                Modifier.padding(horizontal = 12.dp),
-                color = MaterialTheme.colorScheme.outlineVariant,
+    Surface(onClick = onOpen, color = MaterialTheme.colorScheme.card, shape = CardShape, modifier = modifier) {
+        Column(Modifier.fillMaxWidth().padding(top = 14.dp)) {
+            CardHeader(thread, onOpenForum)
+            Spacer(Modifier.size(10.dp))
+            ThreadTitle(
+                thread,
+                Modifier.padding(horizontal = 16.dp),
+                dimmed = dimmed,
+                news = readState as? ReadState.HasNew,
             )
-            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp)) {
-                ActionButton(Icons.Outlined.ChatBubbleOutline, "Đọc", onOpen, Modifier.weight(1f))
-                ActionButton(
-                    if (isSaved) Icons.Outlined.Bookmark else Icons.Outlined.BookmarkBorder,
-                    if (isSaved) "Đã lưu" else "Lưu",
-                    onToggleSave,
-                    Modifier.weight(1f),
-                    tint = if (isSaved) MaterialTheme.colorScheme.primary else null,
-                )
-                ActionButton(Icons.Outlined.Share, "Chia sẻ", onShare, Modifier.weight(1f))
+            thread.preview?.let { p ->
+                if (!p.isLink && !p.text.isNullOrBlank()) {
+                    Text(
+                        p.text,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 4,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp),
+                    )
+                }
+                val media = Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp).clip(RoundedCornerShape(12.dp))
+                if (p.isLink) {
+                    LinkPreviewBox(imageUrl = p.imageUrl, siteName = p.siteName, text = p.text, modifier = media)
+                } else if (p.imageUrl != null) {
+                    FeedImage(p.imageUrl, media)
+                }
             }
+            CardActions(thread, isSaved, onToggleSave, onShare)
         }
     }
 }
 
 @Composable
 private fun CardHeader(thread: ThreadSummary, onOpenForum: (() -> Unit)?) {
-    Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
         Avatar(thread.authorAvatar, thread.authorName, 40.dp)
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     thread.authorName,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 15.sp,
+                    style = MaterialTheme.typography.titleSmall,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
@@ -154,8 +139,8 @@ private fun CardHeader(thread: ThreadSummary, onOpenForum: (() -> Unit)?) {
                     )
                     Text(
                         thread.forumName,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 15.sp,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
@@ -176,7 +161,7 @@ private fun CardHeader(thread: ThreadSummary, onOpenForum: (() -> Unit)?) {
                 Text(
                     listOfNotNull(thread.startTime, thread.lastPostTime?.let { "trả lời $it" })
                         .joinToString(" · "),
-                    fontSize = 12.sp,
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -187,153 +172,148 @@ private fun CardHeader(thread: ThreadSummary, onOpenForum: (() -> Unit)?) {
 }
 
 @Composable
-fun ThreadTitle(thread: ThreadSummary, modifier: Modifier = Modifier, maxLines: Int = 4, dimmed: Boolean = false) {
-    Row(modifier, verticalAlignment = Alignment.Top) {
-        Column {
-            if (thread.prefix != null) {
-                PrefixChip(thread.prefix)
-                Spacer(Modifier.size(4.dp))
+private fun ThreadTitle(thread: ThreadSummary, modifier: Modifier, dimmed: Boolean, news: ReadState.HasNew?) {
+    Column(modifier) {
+        if (thread.prefix != null || news != null) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.padding(bottom = 6.dp),
+            ) {
+                if (news != null) {
+                    Tag(
+                        news.count?.let { "+$it bài mới" } ?: "Có bài mới",
+                        MaterialTheme.colorScheme.primary,
+                        MaterialTheme.colorScheme.onPrimary,
+                    )
+                }
+                if (thread.prefix != null) Tag(thread.prefix)
             }
-            Text(
-                thread.title,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 16.sp,
-                lineHeight = 21.sp,
-                color = if (dimmed) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified,
-                maxLines = maxLines,
-                overflow = TextOverflow.Ellipsis,
-            )
         }
+        Text(
+            thread.title,
+            style = MaterialTheme.typography.titleMedium,
+            color = if (dimmed) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified,
+            maxLines = 4,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
+/** Nhãn nhỏ bo tròn (prefix của thread, "Thớt", số bài mới). */
 @Composable
-fun PrefixChip(text: String) {
+fun Tag(
+    text: String,
+    container: Color = MaterialTheme.colorScheme.secondaryContainer,
+    content: Color = MaterialTheme.colorScheme.onSecondaryContainer,
+) {
     Text(
         text,
-        fontSize = 11.sp,
-        fontWeight = FontWeight.SemiBold,
-        color = MaterialTheme.colorScheme.onPrimaryContainer,
-        modifier = Modifier
-            .clip(RoundedCornerShape(4.dp))
-            .background(MaterialTheme.colorScheme.primaryContainer)
-            .padding(horizontal = 6.dp, vertical = 1.dp),
+        style = MaterialTheme.typography.labelSmall,
+        color = content,
+        modifier = Modifier.clip(CircleShape).background(container).padding(horizontal = 8.dp, vertical = 2.dp),
     )
 }
 
-/** Khung xem trước link kiểu Facebook: ảnh lớn, dưới là dải xám có tên trang. */
+/** Khung xem trước link: ảnh lớn, dưới là tên trang và mô tả. */
 @Composable
-fun LinkPreviewBox(imageUrl: String?, siteName: String?, text: String?, title: String? = null) {
-    Column(Modifier.fillMaxWidth()) {
+fun LinkPreviewBox(
+    imageUrl: String?,
+    siteName: String?,
+    text: String?,
+    modifier: Modifier = Modifier,
+    title: String? = null,
+) {
+    Column(modifier.fillMaxWidth().background(MaterialTheme.colorScheme.inset)) {
         if (imageUrl != null) {
             FeedImage(imageUrl, defaultRatio = 1.91f, minRatio = 1.91f, maxRatio = 1.91f)
         }
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.surfaceVariant)
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-        ) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
             if (siteName != null) {
                 Text(
-                    siteName.uppercase(),
-                    fontSize = 12.sp,
+                    siteName,
+                    style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                 )
             }
             if (title != null) {
-                Text(title, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(
+                    title,
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
             if (!text.isNullOrBlank()) {
                 Text(
                     text,
-                    fontSize = 14.sp,
+                    style = MaterialTheme.typography.bodyMedium,
                     maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
                     color = if (title == null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontWeight = if (title == null) FontWeight.Medium else FontWeight.Normal,
                 )
             }
         }
     }
 }
 
+/** Hàng cuối card: số liệu của thread bên trái, nút lưu và chia sẻ bên phải. */
 @Composable
-private fun StatsRow(thread: ThreadSummary, news: ReadState.HasNew?) {
+private fun CardActions(thread: ThreadSummary, isSaved: Boolean, onToggleSave: () -> Unit, onShare: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val up = thread.upVotes ?: 0
-        val down = thread.downVotes ?: 0
-        if (up > 0 || down > 0) {
-            if (up > 0) ReactionBubble(Icons.Filled.ThumbUp, ReactionUp)
-            if (down > 0) ReactionBubble(Icons.Filled.ThumbDown, ReactionDown)
-            Spacer(Modifier.width(4.dp))
-            Text(
-                buildString {
-                    if (up > 0) append(up)
-                    if (down > 0) { if (up > 0) append(" · "); append("-$down") }
-                },
-                fontSize = 13.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            val up = thread.upVotes ?: 0
+            val down = thread.downVotes ?: 0
+            if (up > 0) Stat(Icons.Outlined.ThumbUp, "$up", "$up lượt ưng", MaterialTheme.colorScheme.primary)
+            if (down > 0) Stat(Icons.Outlined.ThumbDown, "$down", "$down lượt gạch", MaterialTheme.colorScheme.error)
+            thread.replies?.let { Stat(Icons.Outlined.ChatBubbleOutline, "$it", "$it bình luận") }
+            thread.views?.let { Stat(Icons.Outlined.Visibility, "$it", "$it lượt xem") }
+        }
+        IconToggleButton(
+            checked = isSaved,
+            onCheckedChange = { onToggleSave() },
+            shapes = IconButtonDefaults.toggleableShapes(),
+        ) {
+            Icon(
+                if (isSaved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                if (isSaved) "Bỏ lưu" else "Lưu",
+                Modifier.size(22.dp),
             )
         }
-        Spacer(Modifier.weight(1f))
-        if (news != null) {
-            Text(
-                news.count?.let { "+$it bài mới" } ?: "Có bài mới",
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(MaterialTheme.colorScheme.primaryContainer)
-                    .padding(horizontal = 8.dp, vertical = 2.dp),
+        IconButton(shapes = IconButtonDefaults.shapes(), onClick = onShare) {
+            Icon(
+                Icons.Outlined.Share,
+                "Chia sẻ",
+                Modifier.size(22.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Spacer(Modifier.width(8.dp))
         }
-        Text(
-            listOfNotNull(
-                thread.replies?.let { "$it bình luận" },
-                thread.views?.let { "$it lượt xem" },
-            ).joinToString(" · "),
-            fontSize = 13.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
     }
 }
 
+/** Icon kèm một con số; [description] đọc cho TalkBack thay vì chỉ đọc số. */
 @Composable
-private fun ReactionBubble(icon: ImageVector, color: Color) {
-    Box(
-        Modifier.size(18.dp).clip(CircleShape).background(color),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(icon, null, Modifier.size(10.dp), tint = Color.White)
-    }
-}
-
-@Composable
-fun ActionButton(
+private fun Stat(
     icon: ImageVector,
-    label: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    tint: Color? = null,
+    value: String,
+    description: String,
+    tint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
 ) {
-    val color = tint ?: MaterialTheme.colorScheme.onSurfaceVariant
     Row(
-        modifier
-            .clip(RoundedCornerShape(6.dp))
-            .clickable(onClick = onClick)
-            .padding(vertical = 10.dp),
-        horizontalArrangement = Arrangement.Center,
+        Modifier.clearAndSetSemantics { contentDescription = description },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, null, Modifier.size(20.dp), tint = color)
-        Spacer(Modifier.width(6.dp))
-        Text(label, color = color, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+        Icon(icon, null, Modifier.size(16.dp), tint = tint)
+        Spacer(Modifier.width(4.dp))
+        Text(
+            value,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+        )
     }
 }

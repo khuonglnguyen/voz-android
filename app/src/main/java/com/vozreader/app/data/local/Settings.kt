@@ -71,8 +71,8 @@ class Settings(context: Context) {
     /** Nền đen tuyệt đối khi ở chế độ tối (đỡ tốn pin trên màn AMOLED). */
     val amoled = bool("amoled", false)
 
-    /** Màu lấy theo hình nền (Material You, Android 12+). */
-    val dynamicColor = bool("dynamic_color", false)
+    /** Màu lấy theo hình nền (Material You). Tắt thì dùng bảng màu xanh của app. */
+    val dynamicColor = bool("dynamic_color", true)
 
     // ---------- Đọc bài ----------
 

@@ -1,32 +1,31 @@
 package com.vozreader.app.ui.search
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
@@ -39,17 +38,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.createSavedStateHandle
@@ -65,12 +61,17 @@ import com.vozreader.app.ui.VerificationBus
 import com.vozreader.app.ui.components.Avatar
 import com.vozreader.app.ui.components.ErrorView
 import com.vozreader.app.ui.components.FooterLoading
+import com.vozreader.app.ui.components.GroupGap
+import com.vozreader.app.ui.components.GroupItem
 import com.vozreader.app.ui.components.InfiniteScrollEffect
-import com.vozreader.app.ui.components.ListRowSkeleton
+import com.vozreader.app.ui.components.ListSkeleton
+import com.vozreader.app.ui.components.ScreenMargin
 import com.vozreader.app.ui.feed.BookmarkAwareViewModel
+import com.vozreader.app.ui.theme.card
+import com.vozreader.app.ui.theme.page
+import java.net.URLEncoder
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
-import java.net.URLEncoder
 
 /** [savedState] nhớ từ khoá đã tìm, để tìm lại sau khi hệ thống kill app dưới nền. */
 class SearchViewModel(private val savedState: SavedStateHandle) : BookmarkAwareViewModel() {
@@ -107,7 +108,6 @@ class SearchViewModel(private val savedState: SavedStateHandle) : BookmarkAwareV
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SearchScreen(vm: SearchViewModel = viewModel { SearchViewModel(createSavedStateHandle()) }) {
     val navigator = LocalNavigator.current
@@ -123,11 +123,11 @@ fun SearchScreen(vm: SearchViewModel = viewModel { SearchViewModel(createSavedSt
     }
 
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = MaterialTheme.colorScheme.page,
         topBar = {
             TopAppBar(
                 navigationIcon = {
-                    IconButton(onClick = navigator::back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Quay lại") }
+                    IconButton(shapes = IconButtonDefaults.shapes(), onClick = navigator::back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Quay lại") }
                 },
                 title = {
                     TextField(
@@ -135,29 +135,29 @@ fun SearchScreen(vm: SearchViewModel = viewModel { SearchViewModel(createSavedSt
                         onValueChange = { text = it },
                         placeholder = { Text("Tìm kiếm trên voz") },
                         singleLine = true,
-                        shape = RoundedCornerShape(24.dp),
+                        shape = CircleShape,
                         leadingIcon = { Icon(Icons.Outlined.Search, null) },
                         trailingIcon = {
                             if (text.isNotEmpty()) {
-                                IconButton(onClick = { text = "" }) { Icon(Icons.Filled.Clear, "Xoá") }
+                                IconButton(shapes = IconButtonDefaults.shapes(), onClick = { text = "" }) { Icon(Icons.Filled.Clear, "Xoá") }
                             }
                         },
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(onSearch = { submit() }),
                         colors = TextFieldDefaults.colors(
-                            focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                            focusedContainerColor = MaterialTheme.colorScheme.card,
+                            unfocusedContainerColor = MaterialTheme.colorScheme.card,
                             focusedIndicatorColor = Color.Transparent,
                             unfocusedIndicatorColor = Color.Transparent,
                         ),
                         modifier = Modifier.fillMaxWidth().padding(end = 12.dp).focusRequester(focus),
                     )
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.page),
             )
         },
     ) { padding ->
-        Column(Modifier.padding(padding).fillMaxSize()) {
+        Column(Modifier.padding(top = padding.calculateTopPadding()).fillMaxSize()) {
             val list = vm.list
             if (list == null) {
                 Text(
@@ -182,6 +182,7 @@ private fun SearchResults(list: PagedList<ThreadSummary>, query: String) {
     val googleFallback: @Composable () -> Unit = {
         if (state.error !is CloudflareChallengeException) {
             OutlinedButton(
+                shapes = ButtonDefaults.shapes(),
                 onClick = {
                     navigator.openExternal(
                         "https://www.google.com/search?q=" + URLEncoder.encode("site:voz.vn $query", "UTF-8"),
@@ -193,9 +194,7 @@ private fun SearchResults(list: PagedList<ThreadSummary>, query: String) {
     }
 
     when {
-        state.isInitialLoading -> Column(Modifier.fillMaxSize()) {
-            repeat(8) { ListRowSkeleton(rounded = false) }
-        }
+        state.isInitialLoading -> ListSkeleton(8)
         state.items.isEmpty() && state.error != null ->
             ErrorView(state.error!!, onRetry = list::retry, extraAction = googleFallback)
         state.items.isEmpty() && state.page > 0 -> Text(
@@ -203,10 +202,20 @@ private fun SearchResults(list: PagedList<ThreadSummary>, query: String) {
             modifier = Modifier.padding(16.dp),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        else -> LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
-            items(state.items, key = { it.id }) { r ->
+        else -> LazyColumn(
+            state = listState,
+            contentPadding = PaddingValues(
+                start = ScreenMargin,
+                end = ScreenMargin,
+                top = 8.dp,
+                bottom = 16.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
+            ),
+            verticalArrangement = Arrangement.spacedBy(GroupGap),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            itemsIndexed(state.items, key = { _, it -> it.id }) { i, r ->
                 // Kết quả là một bài cụ thể (/post-123) thì mở đúng bài đó, là cả thread thì đọc tiếp chỗ dở.
-                SearchRow(r) { navigator.openThread(r.url, resume = VozRepository.threadBase(r.url) == r.url) }
+                SearchRow(r, i, state.items.size) { navigator.openThread(r.url, resume = VozRepository.threadBase(r.url) == r.url) }
             }
             if (state.isLoading) item { FooterLoading() }
             if (state.error != null) item { ErrorView(state.error!!, onRetry = list::retry, compact = true) }
@@ -215,28 +224,22 @@ private fun SearchResults(list: PagedList<ThreadSummary>, query: String) {
 }
 
 @Composable
-private fun SearchRow(r: ThreadSummary, onClick: () -> Unit) {
-    Surface(color = MaterialTheme.colorScheme.surface) {
-        Column {
-            Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(12.dp), verticalAlignment = Alignment.Top) {
-                Avatar(r.authorAvatar, r.authorName.ifBlank { r.title }, 40.dp)
-                Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(r.title, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    if (r.snippet != null) {
-                        Spacer(Modifier.size(2.dp))
-                        Text(r.snippet, fontSize = 14.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                    }
-                    Spacer(Modifier.size(2.dp))
-                    Text(
-                        listOfNotNull(r.authorName.ifBlank { null }, r.startTime, r.forumName).joinToString(" · "),
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                    )
-                }
+private fun SearchRow(r: ThreadSummary, index: Int, count: Int, onClick: () -> Unit) {
+    GroupItem(
+        index = index,
+        count = count,
+        onClick = onClick,
+        leading = { Avatar(r.authorAvatar, r.authorName.ifBlank { r.title }, 40.dp) },
+        supporting = {
+            Column {
+                if (r.snippet != null) Text(r.snippet, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                Text(
+                    listOfNotNull(r.authorName.ifBlank { null }, r.startTime, r.forumName).joinToString(" · "),
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        }
-    }
+        },
+    ) { Text(r.title, maxLines = 2, overflow = TextOverflow.Ellipsis) }
 }

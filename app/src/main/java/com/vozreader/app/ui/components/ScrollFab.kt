@@ -10,7 +10,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -22,10 +21,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import kotlin.math.abs
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
-import kotlin.math.abs
 
 /**
  * Hiện lại thanh tiêu đề đang bị ẩn do cuộn. Cuộn bằng code (nút lên đầu, bấm lại tab) không đi qua
@@ -98,8 +97,6 @@ fun ScrollFab(listState: LazyListState, modifier: Modifier = Modifier, allowDown
                     dir = 0
                 }
             },
-            containerColor = MaterialTheme.colorScheme.surface,
-            contentColor = MaterialTheme.colorScheme.primary,
         ) {
             Icon(
                 if (up) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,

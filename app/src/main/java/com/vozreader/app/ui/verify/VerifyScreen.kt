@@ -12,10 +12,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -28,7 +29,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.vozreader.app.data.net.VozClient
@@ -40,7 +40,6 @@ import com.vozreader.app.ui.VerificationBus
  * Cookie (cf_clearance) được lưu vào CookieManager, dùng chung với OkHttp.
  */
 @SuppressLint("SetJavaScriptEnabled")
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun VerifyScreen(url: String) {
     val navigator = LocalNavigator.current
@@ -59,13 +58,13 @@ fun VerifyScreen(url: String) {
         topBar = {
             Column {
                 TopAppBar(
-                    title = { Text("Xác minh trình duyệt", fontWeight = FontWeight.Bold) },
+                    title = { Text("Xác minh trình duyệt") },
                     navigationIcon = {
-                        IconButton(onClick = navigator::back) { Icon(Icons.Filled.Close, "Đóng") }
+                        IconButton(shapes = IconButtonDefaults.shapes(), onClick = navigator::back) { Icon(Icons.Filled.Close, "Đóng") }
                     },
-                    actions = { TextButton(onClick = { finish() }) { Text("Xong") } },
+                    actions = { TextButton(shapes = ButtonDefaults.shapes(), onClick = { finish() }) { Text("Xong") } },
                 )
-                if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (loading) LinearWavyProgressIndicator(Modifier.fillMaxWidth())
             }
         },
     ) { padding ->

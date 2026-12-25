@@ -10,7 +10,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -20,7 +21,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.vozreader.app.BuildConfig
@@ -58,12 +58,12 @@ fun UpdateDialog() {
                 }
             },
             confirmButton = {
-                TextButton(onClick = { updater.download(s.info) }) { Text("Cập nhật") }
+                TextButton(shapes = ButtonDefaults.shapes(), onClick = { updater.download(s.info) }) { Text("Cập nhật") }
             },
             dismissButton = {
                 Row {
-                    TextButton(onClick = { updater.skip(s.info) }) { Text("Bỏ qua bản này") }
-                    TextButton(onClick = updater::dismiss) { Text("Để sau") }
+                    TextButton(shapes = ButtonDefaults.shapes(), onClick = { updater.skip(s.info) }) { Text("Bỏ qua bản này") }
+                    TextButton(shapes = ButtonDefaults.shapes(), onClick = updater::dismiss) { Text("Để sau") }
                 }
             },
         )
@@ -75,17 +75,17 @@ fun UpdateDialog() {
             text = {
                 Column {
                     if (s.progress < 0f) {
-                        LinearProgressIndicator(Modifier.fillMaxWidth())
+                        LinearWavyProgressIndicator(Modifier.fillMaxWidth())
                     } else {
-                        LinearProgressIndicator(progress = { s.progress }, modifier = Modifier.fillMaxWidth())
+                        LinearWavyProgressIndicator(progress = { s.progress }, modifier = Modifier.fillMaxWidth())
                         Spacer(Modifier.height(8.dp))
-                        Text("${(s.progress * 100).toInt()}%", fontSize = 13.sp)
+                        Text("${(s.progress * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
                     }
                 }
             },
             confirmButton = {},
             dismissButton = {
-                TextButton(onClick = updater::dismiss) { Text("Huỷ") }
+                TextButton(shapes = ButtonDefaults.shapes(), onClick = updater::dismiss) { Text("Huỷ") }
             },
         )
 
@@ -99,10 +99,10 @@ fun UpdateDialog() {
                 )
             },
             confirmButton = {
-                TextButton(onClick = { updater.install(s.file) }) { Text("Cài đặt") }
+                TextButton(shapes = ButtonDefaults.shapes(), onClick = { updater.install(s.file) }) { Text("Cài đặt") }
             },
             dismissButton = {
-                TextButton(onClick = updater::dismiss) { Text("Để sau") }
+                TextButton(shapes = ButtonDefaults.shapes(), onClick = updater::dismiss) { Text("Để sau") }
             },
         )
 
@@ -111,7 +111,7 @@ fun UpdateDialog() {
             title = { Text("Cập nhật") },
             text = { Text(s.message) },
             confirmButton = {
-                TextButton(onClick = updater::dismiss) { Text("Đóng") }
+                TextButton(shapes = ButtonDefaults.shapes(), onClick = updater::dismiss) { Text("Đóng") }
             },
         )
     }

@@ -57,6 +57,6 @@ fun FeedImage(
         modifier = modifier
             .fillMaxWidth()
             .aspectRatio((ratio ?: defaultRatio).coerceIn(minRatio, maxRatio))
-            .then(if (loaded) Modifier else Modifier.background(MaterialTheme.colorScheme.surfaceVariant)),
+            .then(if (loaded) Modifier else Modifier.background(MaterialTheme.colorScheme.surfaceContainerHighest)),
     )
 }

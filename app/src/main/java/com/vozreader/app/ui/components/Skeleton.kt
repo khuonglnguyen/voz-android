@@ -5,6 +5,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -30,6 +31,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.vozreader.app.ui.theme.card
 
 /*
  * Khung xương (skeleton) hiện trong lúc tải lần đầu, thay cho vòng xoay: người dùng thấy ngay bố cục
@@ -52,8 +54,8 @@ private fun Bone(
     modifier: Modifier,
     shape: Shape = RoundedCornerShape(6.dp),
 ) {
-    val base = MaterialTheme.colorScheme.surfaceVariant
-    val shine = MaterialTheme.colorScheme.surface.copy(alpha = 0.55f)
+    val base = MaterialTheme.colorScheme.surfaceContainerHighest
+    val shine = MaterialTheme.colorScheme.card.copy(alpha = 0.55f)
     Box(
         modifier
             .clip(shape)
@@ -80,23 +82,21 @@ private fun Line(progress: State<Float>, fraction: Float, height: Dp = 12.dp) =
 @Composable
 fun ThreadCardSkeleton() {
     val p = shimmerProgress()
-    Surface(color = MaterialTheme.colorScheme.surface) {
-        Column(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
-            AuthorRow(p, Modifier.padding(horizontal = 12.dp))
+    Surface(
+        color = MaterialTheme.colorScheme.card,
+        shape = CardShape,
+        modifier = Modifier.padding(horizontal = ScreenMargin),
+    ) {
+        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+            AuthorRow(p)
+            Spacer(Modifier.size(14.dp))
+            Line(p, 0.95f, 14.dp)
+            Spacer(Modifier.size(6.dp))
+            Line(p, 0.6f, 14.dp)
             Spacer(Modifier.size(12.dp))
-            Column(Modifier.padding(horizontal = 12.dp)) {
-                Line(p, 0.95f, 14.dp)
-                Spacer(Modifier.size(6.dp))
-                Line(p, 0.6f, 14.dp)
-            }
-            Spacer(Modifier.size(10.dp))
-            Bone(p, Modifier.fillMaxWidth().height(170.dp), RoundedCornerShape(0.dp))
-            Spacer(Modifier.size(10.dp))
-            Row(Modifier.padding(horizontal = 12.dp)) {
-                Bone(p, Modifier.width(60.dp).height(10.dp))
-                Spacer(Modifier.weight(1f))
-                Bone(p, Modifier.width(110.dp).height(10.dp))
-            }
+            Bone(p, Modifier.fillMaxWidth().height(160.dp), RoundedCornerShape(12.dp))
+            Spacer(Modifier.size(16.dp))
+            Bone(p, Modifier.width(140.dp).height(12.dp))
         }
     }
 }
@@ -106,19 +106,20 @@ fun ThreadCardSkeleton() {
 fun ThreadSkeleton(modifier: Modifier = Modifier) {
     val p = shimmerProgress()
     Column(modifier) {
-        Surface(color = MaterialTheme.colorScheme.surface) {
-            Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                Line(p, 0.9f, 18.dp)
-                Spacer(Modifier.size(8.dp))
-                Line(p, 0.5f, 18.dp)
-                Spacer(Modifier.size(12.dp))
-                Bone(p, Modifier.width(90.dp).height(20.dp))
-            }
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
+            Line(p, 0.9f, 20.dp)
+            Spacer(Modifier.size(8.dp))
+            Line(p, 0.5f, 20.dp)
+            Spacer(Modifier.size(14.dp))
+            Bone(p, Modifier.width(110.dp).height(28.dp), CircleShape)
         }
-        FeedDivider()
         repeat(3) { i ->
-            Surface(color = MaterialTheme.colorScheme.surface) {
-                Column(Modifier.fillMaxWidth().padding(12.dp)) {
+            Surface(
+                color = MaterialTheme.colorScheme.card,
+                shape = CardShape,
+                modifier = Modifier.padding(horizontal = PostInset),
+            ) {
+                Column(Modifier.fillMaxWidth().padding(14.dp)) {
                     AuthorRow(p)
                     Spacer(Modifier.size(14.dp))
                     listOf(1f, 0.95f, 0.85f, if (i == 1) 0.4f else 0.7f).forEach {
@@ -127,26 +128,33 @@ fun ThreadSkeleton(modifier: Modifier = Modifier) {
                     }
                 }
             }
-            FeedDivider()
+            CardGap()
         }
     }
 }
 
-/** Khung một dòng danh sách (box, kết quả tìm kiếm): ảnh vuông bo góc và hai dòng chữ. */
+/** Khung một nhóm [count] dòng (box, kết quả tìm kiếm): hình tròn và hai dòng chữ. */
 @Composable
-fun ListRowSkeleton(rounded: Boolean = true) {
+fun ListSkeleton(count: Int) {
     val p = shimmerProgress()
-    Surface(color = MaterialTheme.colorScheme.surface) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Bone(p, Modifier.size(48.dp), if (rounded) RoundedCornerShape(12.dp) else CircleShape)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Line(p, 0.7f, 14.dp)
-                Spacer(Modifier.size(8.dp))
-                Line(p, 0.45f, 10.dp)
+    Column(
+        Modifier.padding(horizontal = ScreenMargin, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(GroupGap),
+    ) {
+        repeat(count) { i ->
+            Surface(color = MaterialTheme.colorScheme.card, shape = groupShape(i, count)) {
+                Row(
+                    Modifier.fillMaxWidth().padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Bone(p, Modifier.size(40.dp), CircleShape)
+                    Spacer(Modifier.width(16.dp))
+                    Column(Modifier.weight(1f)) {
+                        Line(p, 0.7f, 14.dp)
+                        Spacer(Modifier.size(8.dp))
+                        Line(p, 0.45f, 10.dp)
+                    }
+                }
             }
         }
     }

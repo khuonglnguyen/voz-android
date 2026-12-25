@@ -32,6 +32,7 @@ import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -50,8 +51,12 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -67,6 +72,10 @@ import com.vozreader.app.data.net.VOZ_BASE
 import com.vozreader.app.ui.LocalNavigator
 import com.vozreader.app.ui.theme.LocalDataSaver
 import com.vozreader.app.ui.theme.LocalReadingStyle
+import com.vozreader.app.ui.theme.inset
+
+/** Bo góc của ảnh, quote, code... trong bài viết. */
+private val BlockShape = RoundedCornerShape(12.dp)
 
 /**
  * Bấm vào "X đã nói:" của một quote: nhận id bài gốc. Màn thread cung cấp để mở bài gốc trong
@@ -134,8 +143,18 @@ private fun RichText(block: ContentBlock.Text, textScale: Float) {
         }
     }
     val style = LocalReadingStyle.current
+    // Parser không gắn màu cho link; tô ở đây để link theo màu của theme.
+    val linkColor = MaterialTheme.colorScheme.primary
+    val text = remember(block, linkColor) {
+        if (!block.text.hasLinkAnnotations(0, block.text.length)) block.text
+        else block.text.mapAnnotations { range ->
+            val link = range.item as? LinkAnnotation.Url ?: return@mapAnnotations range
+            val styles = TextLinkStyles(SpanStyle(color = linkColor))
+            AnnotatedString.Range(LinkAnnotation.Url(link.url, styles), range.start, range.end, range.tag)
+        }
+    }
     Text(
-        text = block.text,
+        text = text,
         inlineContent = inline,
         fontSize = fontSize,
         lineHeight = fontSize * style.lineSpacing,
@@ -173,8 +192,8 @@ private fun PostImage(block: ContentBlock.Image, onImageClick: (String) -> Unit)
         // Thường chỉ do rớt mạng nên chạm là tải lại; ảnh chết thật thì còn nút mở trình duyệt.
         val tint = MaterialTheme.colorScheme.onSurfaceVariant
         Row(
-            Modifier.fillMaxWidth().height(60.dp).clip(RoundedCornerShape(8.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant)
+            Modifier.fillMaxWidth().height(60.dp).clip(BlockShape)
+                .background(MaterialTheme.colorScheme.inset)
                 // Đã chủ động chạm thì tải luôn, kể cả khi vừa chuyển sang chế độ tiết kiệm dữ liệu.
                 .clickable { allowNetwork = true; failed = false }
                 .padding(start = 14.dp, end = 4.dp),
@@ -188,7 +207,7 @@ private fun PostImage(block: ContentBlock.Image, onImageClick: (String) -> Unit)
                 color = tint,
                 modifier = Modifier.weight(1f),
             )
-            IconButton(onClick = { navigator.openExternal(block.url) }) {
+            IconButton(shapes = IconButtonDefaults.shapes(), onClick = { navigator.openExternal(block.url) }) {
                 Icon(Icons.AutoMirrored.Outlined.OpenInNew, "Mở trình duyệt", tint = tint, modifier = Modifier.size(20.dp))
             }
         }
@@ -203,8 +222,8 @@ private fun PostImage(block: ContentBlock.Image, onImageClick: (String) -> Unit)
     if (cacheOnly && needTap) {
         Column(
             sizeModifier
-                .clip(RoundedCornerShape(8.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .clip(BlockShape)
+                .background(MaterialTheme.colorScheme.inset)
                 .clickable { allowNetwork = true; needTap = false },
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -232,8 +251,8 @@ private fun PostImage(block: ContentBlock.Image, onImageClick: (String) -> Unit)
         },
         onError = { if (cacheOnly) needTap = true else failed = true },
         modifier = sizeModifier
-            .clip(RoundedCornerShape(8.dp))
-            .then(if (loaded) Modifier else Modifier.background(MaterialTheme.colorScheme.surfaceVariant))
+            .clip(BlockShape)
+            .then(if (loaded) Modifier else Modifier.background(MaterialTheme.colorScheme.inset))
             .clickable {
                 if (block.linkUrl != null && !block.linkUrl.contains("/attachments/") &&
                     !block.linkUrl.contains("proxy.php")
@@ -258,12 +277,12 @@ private fun QuoteBlock(
     }
     // Đang thu gọn thì chỉ dựng phần đầu đủ lấp khung, không dựng (và tải ảnh) cả quote dài bị che.
     val preview = remember(inner) { inner.takeSize(COLLAPSED_QUOTE_SIZE) }
-    val bg = MaterialTheme.colorScheme.surfaceVariant
+    val bg = MaterialTheme.colorScheme.inset
     val bar = MaterialTheme.colorScheme.primary
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
+            .clip(BlockShape)
             .drawBehind {
                 drawRect(bg)
                 drawRect(bar, size = Size(3.dp.toPx(), size.height))
@@ -329,8 +348,8 @@ private fun SpoilerBlock(
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(10.dp)),
+            .clip(BlockShape)
+            .border(1.dp, MaterialTheme.colorScheme.outline, BlockShape),
     ) {
         Row(
             Modifier.fillMaxWidth().clickable { open = !open }.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -358,8 +377,8 @@ private fun CodeBlock(block: ContentBlock.Code) {
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .clip(BlockShape)
+            .background(MaterialTheme.colorScheme.inset)
             .padding(10.dp),
     ) {
         if (block.title != null) {
@@ -384,7 +403,7 @@ private fun VideoBlock(block: ContentBlock.Video) {
             Modifier
                 .fillMaxWidth()
                 .aspectRatio(16f / 9f)
-                .clip(RoundedCornerShape(8.dp))
+                .clip(BlockShape)
                 .background(Color.Black)
                 .clickable { navigator.openExternal(block.url) },
             contentAlignment = Alignment.Center,
@@ -401,8 +420,8 @@ private fun VideoBlock(block: ContentBlock.Video) {
         Row(
             Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(8.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .clip(BlockShape)
+                .background(MaterialTheme.colorScheme.inset)
                 .clickable { navigator.openExternal(block.url) }
                 .padding(12.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -431,8 +450,8 @@ private fun LinkCardBlock(block: ContentBlock.LinkCard) {
         Modifier
             .fillMaxWidth()
             .widthIn(max = 600.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp))
+            .clip(BlockShape)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, BlockShape)
             .clickable { navigator.openUrl(block.url) },
     ) {
         LinkPreviewBox(

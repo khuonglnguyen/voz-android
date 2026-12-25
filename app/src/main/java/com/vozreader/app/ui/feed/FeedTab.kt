@@ -2,30 +2,23 @@ package com.vozreader.app.ui.feed
 
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.createSavedStateHandle
@@ -35,11 +28,13 @@ import com.vozreader.app.data.model.ThreadSummary
 import com.vozreader.app.data.repo.FeedKind
 import com.vozreader.app.ui.LocalNavigator
 import com.vozreader.app.ui.PagedList
+import com.vozreader.app.ui.components.ConnectedButtons
 import com.vozreader.app.ui.components.ErrorView
-import com.vozreader.app.ui.components.FeedDivider
 import com.vozreader.app.ui.components.FooterLoading
 import com.vozreader.app.ui.components.InfiniteScrollEffect
 import com.vozreader.app.ui.components.ListCacheWindow
+import com.vozreader.app.ui.components.RefreshBox
+import com.vozreader.app.ui.components.ScreenMargin
 import com.vozreader.app.ui.components.ScrollFab
 import com.vozreader.app.ui.components.ScrollToTopEffect
 import com.vozreader.app.ui.components.ThreadCard
@@ -62,41 +57,26 @@ fun FeedTab(vm: FeedViewModel = viewModel { FeedViewModel(createSavedStateHandle
             history = vm.history.collectAsStateWithLifecycle().value,
             onToggleSave = vm::toggleSave,
             onOpened = vm::markOpened,
-            header = { KindChips(kind, vm::select) },
+            header = { KindButtons(kind, vm::select) },
         )
     }
 }
 
 @Composable
-private fun KindChips(selected: FeedKind, onSelect: (FeedKind) -> Unit) {
-    Surface(color = MaterialTheme.colorScheme.surface) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            FeedKind.entries.forEach { k ->
-                FilterChip(
-                    selected = k == selected,
-                    onClick = { onSelect(k) },
-                    label = { Text(k.label, fontWeight = FontWeight.SemiBold) },
-                    shape = MaterialTheme.shapes.extraLarge,
-                    border = null,
-                    colors = FilterChipDefaults.filterChipColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                        selectedLabelColor = MaterialTheme.colorScheme.primary,
-                    ),
-                )
-            }
-        }
-    }
+private fun KindButtons(selected: FeedKind, onSelect: (FeedKind) -> Unit) {
+    ConnectedButtons(
+        options = FeedKind.entries,
+        selected = selected,
+        label = { it.label },
+        onSelect = onSelect,
+        modifier = Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = ScreenMargin),
+    )
 }
 
-/** Danh sách thread dạng card, có kéo để làm mới và cuộn vô tận. Dùng lại cho màn box. */
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * Danh sách thread dạng card, có kéo để làm mới và cuộn vô tận. Dùng lại cho màn box.
+ * [bottomInset]: phần đáy bị thanh điều hướng của hệ thống che, để danh sách chạy xuống tận mép màn hình.
+ */
 @Composable
 fun ThreadFeed(
     list: PagedList<ThreadSummary>,
@@ -106,25 +86,28 @@ fun ThreadFeed(
     onOpened: (ThreadSummary) -> Unit,
     listState: LazyListState = rememberLazyListState(),
     showForum: Boolean = true,
+    bottomInset: Dp = 0.dp,
     header: (@Composable () -> Unit)? = null,
 ) {
     val navigator = LocalNavigator.current
     val state by list.state.collectAsStateWithLifecycle()
     InfiniteScrollEffect(listState) { list.loadMore() }
 
-    PullToRefreshBox(
+    RefreshBox(
         isRefreshing = state.isRefreshing && state.items.isNotEmpty(),
         onRefresh = list::refresh,
-        modifier = Modifier.fillMaxSize(),
     ) {
-        LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), cacheWindow = ListCacheWindow) {
-            if (header != null) item(key = "header", contentType = "header") {
-                Column { header(); FeedDivider() }
-            }
+        LazyColumn(
+            state = listState,
+            contentPadding = PaddingValues(bottom = 16.dp + bottomInset),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxSize(),
+            cacheWindow = ListCacheWindow,
+        ) {
+            if (header != null) item(key = "header", contentType = "header") { header() }
             when {
                 state.isInitialLoading -> items(4, key = { "skeleton-$it" }, contentType = { "skeleton" }) {
                     ThreadCardSkeleton()
-                    FeedDivider()
                 }
                 state.items.isEmpty() && state.error != null -> item {
                     ErrorView(state.error!!, onRetry = list::retry, modifier = Modifier.padding(top = 60.dp))
@@ -153,8 +136,8 @@ fun ThreadFeed(
                     } else null,
                     onToggleSave = { onToggleSave(thread) },
                     onShare = { navigator.share(thread.title, thread.url) },
+                    modifier = Modifier.padding(horizontal = ScreenMargin),
                 )
-                FeedDivider()
             }
             if (state.items.isNotEmpty()) {
                 when {
@@ -165,6 +148,6 @@ fun ThreadFeed(
                 }
             }
         }
-        ScrollFab(listState, Modifier.align(Alignment.BottomEnd).padding(16.dp))
+        ScrollFab(listState, Modifier.align(Alignment.BottomEnd).padding(bottom = bottomInset).padding(16.dp))
     }
 }

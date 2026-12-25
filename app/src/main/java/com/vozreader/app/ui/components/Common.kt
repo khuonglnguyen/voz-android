@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -17,8 +16,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -42,17 +42,22 @@ import coil3.compose.AsyncImage
 import com.vozreader.app.data.net.CloudflareChallengeException
 import com.vozreader.app.data.net.VozException
 import com.vozreader.app.ui.LocalNavigator
+import java.io.IOException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.filter
-import java.io.IOException
-import kotlin.math.abs
 
-private val avatarColors = listOf(
-    Color(0xFF1877F2), Color(0xFF42B72A), Color(0xFFF02849), Color(0xFFF7B928),
-    Color(0xFF8C5CF6), Color(0xFF00A0B0), Color(0xFFE67E22), Color(0xFF2ABBA7),
-)
+/** Cặp màu nền/chữ theo theme, chọn cố định theo [name] để mỗi tên luôn ra một màu. */
+@Composable
+fun tonalColors(name: String): Pair<Color, Color> {
+    val c = MaterialTheme.colorScheme
+    return when (name.hashCode().mod(3)) {
+        0 -> c.primaryContainer to c.onPrimaryContainer
+        1 -> c.secondaryContainer to c.onSecondaryContainer
+        else -> c.tertiaryContainer to c.onTertiaryContainer
+    }
+}
 
 /** Ảnh đại diện tròn; không có ảnh thì hiện chữ cái đầu trên nền màu. */
 @Composable
@@ -63,35 +68,30 @@ fun Avatar(url: String?, name: String, size: Dp = 40.dp, modifier: Modifier = Mo
             model = url,
             contentDescription = name,
             contentScale = ContentScale.Crop,
-            modifier = m.background(MaterialTheme.colorScheme.surfaceVariant),
+            modifier = m.background(MaterialTheme.colorScheme.surfaceContainerHighest),
         )
     } else {
-        Box(
-            m.background(avatarColors[abs(name.hashCode()) % avatarColors.size]),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                name.trim().firstOrNull()?.uppercase() ?: "?",
-                color = Color.White,
-                fontWeight = FontWeight.Bold,
-                fontSize = (size.value * 0.42f).sp,
-            )
-        }
+        LetterBadge(name, size, modifier)
     }
 }
 
+/** Hình tròn có chữ cái đầu của [name]. */
 @Composable
-fun LoadingBox(modifier: Modifier = Modifier) {
-    Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        CircularProgressIndicator()
+fun LetterBadge(name: String, size: Dp, modifier: Modifier = Modifier) {
+    val (bg, fg) = tonalColors(name)
+    Box(modifier.size(size).clip(CircleShape).background(bg), contentAlignment = Alignment.Center) {
+        Text(
+            name.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "?",
+            color = fg,
+            fontWeight = FontWeight.Medium,
+            fontSize = (size.value * 0.42f).sp,
+        )
     }
 }
 
 @Composable
 fun FooterLoading() {
-    Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
-        CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 3.dp)
-    }
+    Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { LoadingIndicator() }
 }
 
 fun Throwable.friendlyMessage(): String = when (this) {
@@ -133,11 +133,11 @@ fun ErrorView(
         )
         Spacer(Modifier.height(12.dp))
         if (isCf) {
-            Button(onClick = { navigator.openVerify((error as CloudflareChallengeException).url) }) {
+            Button(shapes = ButtonDefaults.shapes(), onClick = { navigator.openVerify((error as CloudflareChallengeException).url) }) {
                 Text("Xác minh")
             }
         } else {
-            OutlinedButton(onClick = onRetry) { Text("Thử lại") }
+            OutlinedButton(shapes = ButtonDefaults.shapes(), onClick = onRetry) { Text("Thử lại") }
         }
         extraAction?.invoke()
     }
@@ -166,10 +166,10 @@ fun InfiniteScrollEffect(listState: LazyListState, threshold: Int = 4, onLoadMor
     }
 }
 
-/** Dải xám ngăn cách giữa các card, như News Feed. */
+/** Khoảng hở giữa các card. */
 @Composable
-fun FeedDivider() {
-    Spacer(Modifier.fillMaxWidth().height(8.dp).background(MaterialTheme.colorScheme.background))
+fun CardGap() {
+    Spacer(Modifier.fillMaxWidth().height(8.dp))
 }
 
 /**

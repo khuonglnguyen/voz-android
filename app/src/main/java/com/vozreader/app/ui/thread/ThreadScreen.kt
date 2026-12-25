@@ -1,8 +1,9 @@
 package com.vozreader.app.ui.thread
 
+import androidx.compose.animation.core.animate
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -34,17 +36,25 @@ import androidx.compose.material.icons.filled.FirstPage
 import androidx.compose.material.icons.filled.LastPage
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.FilterList
+import androidx.compose.material.icons.outlined.Pages
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FloatingToolbarDefaults
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.HorizontalFloatingToolbar
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.IconToggleButton
+import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -54,43 +64,46 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -99,41 +112,35 @@ import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
 import com.vozreader.app.VozApp
+import com.vozreader.app.data.local.PagingMode
 import com.vozreader.app.data.model.ContentBlock
 import com.vozreader.app.data.model.Post
 import com.vozreader.app.data.model.ThreadPage
+import com.vozreader.app.data.net.VOZ_BASE
 import com.vozreader.app.ui.LocalNavigator
 import com.vozreader.app.ui.components.Avatar
+import com.vozreader.app.ui.components.CardCorner
+import com.vozreader.app.ui.components.CardGap
+import com.vozreader.app.ui.components.CardShape
+import com.vozreader.app.ui.components.ContentBlockView
 import com.vozreader.app.ui.components.ErrorView
-import com.vozreader.app.ui.components.FeedDivider
 import com.vozreader.app.ui.components.ListCacheWindow
 import com.vozreader.app.ui.components.LocalExpandTopBar
-import com.vozreader.app.ui.components.ScrollFab
-import com.vozreader.app.ui.components.ThreadSkeleton
-import com.vozreader.app.ui.components.ContentBlockView
-import com.vozreader.app.ui.components.contentType
-import kotlin.math.roundToInt
-import androidx.compose.animation.core.animate
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.layout.height
-import androidx.compose.material.icons.outlined.FilterList
-import androidx.compose.material.icons.outlined.Pages
-import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalView
-import com.vozreader.app.data.local.PagingMode
-import com.vozreader.app.data.net.VOZ_BASE
 import com.vozreader.app.ui.components.LocalQuoteHandler
+import com.vozreader.app.ui.components.PostInset
+import com.vozreader.app.ui.components.RefreshBox
+import com.vozreader.app.ui.components.ScrollFab
+import com.vozreader.app.ui.components.Tag
+import com.vozreader.app.ui.components.ThreadSkeleton
+import com.vozreader.app.ui.components.contentType
 import com.vozreader.app.ui.theme.LocalReadingStyle
+import com.vozreader.app.ui.theme.card
+import com.vozreader.app.ui.theme.page
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import kotlin.math.abs
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ThreadScreen(url: String, initialPage: Int?, resumeAt: ReadAnchor? = null, resume: Boolean = false) {
     val navigator = LocalNavigator.current
@@ -359,48 +366,47 @@ fun ThreadScreen(url: String, initialPage: Int?, resumeAt: ReadAnchor? = null, r
 
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = MaterialTheme.colorScheme.page,
         topBar = {
             Column {
                 TopAppBar(
                     scrollBehavior = scrollBehavior,
                     title = {
-                        Column {
-                            Text(
-                                page?.title ?: "Đang tải…",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 16.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            if (page?.forumName != null) {
-                                Text(
-                                    page.forumName,
-                                    fontSize = 12.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                )
-                            }
-                        }
+                        Text(
+                            page?.title ?: "Đang tải…",
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
+                    subtitle = {
+                        page?.forumName?.let { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                     },
                     navigationIcon = {
-                        IconButton(onClick = navigator::back) {
+                        IconButton(shapes = IconButtonDefaults.shapes(), onClick = navigator::back) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, "Quay lại")
                         }
                     },
                     actions = {
                         if (page?.threadId != null) {
-                            IconButton(onClick = { vm.toggleBookmark(currentPage, listState.readAnchor()) }) {
+                            IconToggleButton(
+                                checked = saved,
+                                onCheckedChange = { vm.toggleBookmark(currentPage, listState.readAnchor()) },
+                                shapes = IconButtonDefaults.toggleableShapes(),
+                            ) {
                                 Icon(
                                     if (saved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
                                     if (saved) "Bỏ lưu" else "Lưu",
-                                    tint = if (saved) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                                 )
                             }
                         }
                         Box {
-                            IconButton(onClick = { menuOpen = true }) { Icon(Icons.Filled.MoreVert, "Thêm") }
-                            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            IconButton(shapes = IconButtonDefaults.shapes(), onClick = { menuOpen = true }) { Icon(Icons.Filled.MoreVert, "Thêm") }
+                            DropdownMenu(
+                                expanded = menuOpen,
+                                onDismissRequest = { menuOpen = false },
+                                shape = MaterialTheme.shapes.large,
+                            ) {
                                 if (continuous && totalPages > 1) {
                                     DropdownMenuItem(
                                         text = { Text("Đến trang…") },
@@ -445,12 +451,12 @@ fun ThreadScreen(url: String, initialPage: Int?, resumeAt: ReadAnchor? = null, r
                         }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        scrolledContainerColor = MaterialTheme.colorScheme.surface,
+                        containerColor = MaterialTheme.colorScheme.page,
+                        scrolledContainerColor = MaterialTheme.colorScheme.page,
                     ),
                 )
                 if (state.loading && page != null) {
-                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                    LinearWavyProgressIndicator(Modifier.fillMaxWidth())
                 } else if (page != null && !continuous) {
                     ReadingProgress(listState, rows, pageRanges, rowsStart, Modifier.fillMaxWidth().height(2.dp))
                 }
@@ -468,11 +474,7 @@ fun ThreadScreen(url: String, initialPage: Int?, resumeAt: ReadAnchor? = null, r
             when {
                 page == null && state.loading -> ThreadSkeleton(Modifier.fillMaxSize())
                 page == null && state.error != null -> ErrorView(state.error!!, onRetry = vm::retry)
-                page != null -> PullToRefreshBox(
-                    isRefreshing = false,
-                    onRefresh = { vm.refresh(currentPage) },
-                    modifier = Modifier.fillMaxSize(),
-                ) {
+                page != null -> RefreshBox(isRefreshing = false, onRefresh = { vm.refresh(currentPage) }) {
                     CompositionLocalProvider(LocalQuoteHandler provides onQuoteClick) {
                     LazyColumn(
                         state = listState,
@@ -485,7 +487,6 @@ fun ThreadScreen(url: String, initialPage: Int?, resumeAt: ReadAnchor? = null, r
                             ThreadHeader(page, totalPages) {
                                 page.forumUrl?.let { navigator.openForum(it, page.forumName.orEmpty()) }
                             }
-                            FeedDivider()
                         }
                         if (error != null) {
                             item(key = "error") {
@@ -521,8 +522,8 @@ fun ThreadScreen(url: String, initialPage: Int?, resumeAt: ReadAnchor? = null, r
                             row as PostRow
                             val bg = if (row.post.id == targetPostId) {
                                 MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
-                                    .compositeOver(MaterialTheme.colorScheme.surface)
-                            } else MaterialTheme.colorScheme.surface
+                                    .compositeOver(MaterialTheme.colorScheme.card)
+                            } else MaterialTheme.colorScheme.card
                             // Nhấn giữ chỗ nào trong bài cũng mở menu của bài đó.
                             val press = Modifier.pointerInput(row.post) {
                                 detectTapGestures(onLongPress = { onLongPress(row.post) })
@@ -532,6 +533,7 @@ fun ThreadScreen(url: String, initialPage: Int?, resumeAt: ReadAnchor? = null, r
                                 is PostRow.Block -> Box(
                                     Modifier
                                         .fillMaxWidth()
+                                        .padding(horizontal = PostInset)
                                         .background(bg)
                                         .then(press)
                                         .padding(start = margin, end = margin, top = if (row.joined) 0.dp else 8.dp),
@@ -552,9 +554,10 @@ fun ThreadScreen(url: String, initialPage: Int?, resumeAt: ReadAnchor? = null, r
                                     )
                                 } else {
                                     TextButton(
+                                        shapes = ButtonDefaults.shapes(),
                                         onClick = { vm.goToPage(lastPage + 1) },
                                         modifier = Modifier.fillMaxWidth().padding(8.dp),
-                                    ) { Text("Trang tiếp theo (${lastPage + 1}/$totalPages)", fontWeight = FontWeight.SemiBold) }
+                                    ) { Text("Trang tiếp theo (${lastPage + 1}/$totalPages)") }
                                 }
                             }
                         } else if (continuous && !loading) {
@@ -715,8 +718,7 @@ private fun PageDividerRow(page: Int, total: Int) {
         HorizontalDivider(Modifier.weight(1f), color = MaterialTheme.colorScheme.outlineVariant)
         Text(
             "Trang $page / $total",
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold,
+            style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 12.dp),
         )
@@ -732,15 +734,16 @@ private fun PrevPageItem(page: Int, total: Int, loading: Boolean, error: Throwab
         return
     }
     TextButton(
+        shapes = ButtonDefaults.shapes(),
         onClick = onLoad,
         enabled = !loading,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
     ) {
         if (loading) {
-            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+            LoadingIndicator(Modifier.size(24.dp))
             Spacer(Modifier.width(8.dp))
         }
-        Text("Xem trang trước ($page/$total)", fontWeight = FontWeight.SemiBold)
+        Text("Xem trang trước ($page/$total)")
     }
 }
 
@@ -756,11 +759,11 @@ private fun NextPageLoader(page: Int, total: Int, error: Throwable?, onRetry: ()
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+        LoadingIndicator(Modifier.size(28.dp))
         Spacer(Modifier.width(10.dp))
         Text(
             "Đang tải trang $page/$total…",
-            fontSize = 13.sp,
+            style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
@@ -770,7 +773,7 @@ private fun NextPageLoader(page: Int, total: Int, error: Throwable?, onRetry: ()
 private fun EndOfThread() {
     Text(
         "Đã hết thread",
-        fontSize = 13.sp,
+        style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         textAlign = TextAlign.Center,
         modifier = Modifier.fillMaxWidth().padding(vertical = 20.dp),
@@ -788,24 +791,24 @@ private fun SwipeHint(progress: () -> Float, ready: Boolean, next: Boolean, targ
             Modifier
                 .size(48.dp)
                 .clip(CircleShape)
-                .background(if (ready) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant),
+                .background(if (ready) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondaryContainer),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 if (next) Icons.AutoMirrored.Filled.KeyboardArrowRight else Icons.AutoMirrored.Filled.KeyboardArrowLeft,
                 null,
-                tint = if (ready) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = if (ready) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSecondaryContainer,
             )
         }
         Spacer(Modifier.height(4.dp))
         Text(
             "Trang $target",
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSecondaryContainer,
             modifier = Modifier
-                .clip(RoundedCornerShape(8.dp))
-                .background(MaterialTheme.colorScheme.surface)
-                .padding(horizontal = 6.dp, vertical = 2.dp),
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.secondaryContainer)
+                .padding(horizontal = 8.dp, vertical = 2.dp),
         )
     }
 }
@@ -818,28 +821,29 @@ private fun FilterBanner(filter: PostFilter, count: Int, pages: Int, onClear: ()
         is PostFilter.Author -> filter.name
     }
     val where = if (pages > 1) "$pages trang đang hiện" else "trang này"
-    Column {
+    Column(Modifier.padding(horizontal = PostInset)) {
         Row(
             Modifier
                 .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.primaryContainer)
+                .background(MaterialTheme.colorScheme.secondaryContainer, CardShape)
                 .padding(start = 16.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(Icons.Outlined.FilterList, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
+            val color = MaterialTheme.colorScheme.onSecondaryContainer
+            Icon(Icons.Outlined.FilterList, null, Modifier.size(18.dp), tint = color)
             Spacer(Modifier.width(8.dp))
             Text(
                 if (count > 0) "Chỉ hiện bài của $who · $count bài ở $where"
                 else "Chưa có bài nào của $who ở $where",
-                fontSize = 13.sp,
-                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                style = MaterialTheme.typography.bodySmall,
+                color = color,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            TextButton(onClick = onClear) { Text("Bỏ lọc") }
+            TextButton(shapes = ButtonDefaults.shapes(), onClick = onClear) { Text("Bỏ lọc") }
         }
-        FeedDivider()
+        CardGap()
     }
 }
 
@@ -861,31 +865,18 @@ internal fun collectImages(blocks: List<ContentBlock>): List<String> = blocks.fl
 
 @Composable
 private fun ThreadHeader(page: ThreadPage, totalPages: Int, onForumClick: () -> Unit) {
-    Surface(color = MaterialTheme.colorScheme.surface) {
-        Column(Modifier.fillMaxWidth().padding(16.dp)) {
-            Text(page.title, fontWeight = FontWeight.Bold, fontSize = 20.sp, lineHeight = 26.sp)
-            Spacer(Modifier.size(8.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (page.forumName != null) {
-                    Text(
-                        page.forumName,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(MaterialTheme.colorScheme.primaryContainer)
-                            .clickable(onClick = onForumClick)
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                }
-                Text(
-                    "$totalPages trang",
-                    fontSize = 13.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+    Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 12.dp)) {
+        Text(page.title, style = MaterialTheme.typography.headlineSmall)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (page.forumName != null) {
+                AssistChip(onClick = onForumClick, label = { Text(page.forumName) }, shape = CircleShape)
+                Spacer(Modifier.width(12.dp))
             }
+            Text(
+                "$totalPages trang",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
@@ -955,7 +946,14 @@ private fun buildRows(pages: List<ThreadPage>, filter: PostFilter?): List<Thread
 /** Đầu bài: avatar, tên, chức danh, thời gian, số thứ tự. */
 @Composable
 private fun PostHeader(post: Post, bg: Color, modifier: Modifier, onMore: () -> Unit) {
-    Column(Modifier.fillMaxWidth().background(bg).then(modifier).padding(top = 12.dp, bottom = 10.dp)) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = PostInset)
+            .background(bg, RoundedCornerShape(topStart = CardCorner, topEnd = CardCorner))
+            .then(modifier)
+            .padding(top = 12.dp, bottom = 10.dp),
+    ) {
         Row(Modifier.padding(start = LocalReadingStyle.current.margin), verticalAlignment = Alignment.CenterVertically) {
             Avatar(post.authorAvatar, post.authorName, 40.dp)
             Spacer(Modifier.width(8.dp))
@@ -963,38 +961,32 @@ private fun PostHeader(post: Post, bg: Color, modifier: Modifier, onMore: () -> 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         post.authorName,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 15.sp,
+                        style = MaterialTheme.typography.titleSmall,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
                     )
                     if (post.isThreadStarter) {
                         Spacer(Modifier.width(6.dp))
-                        Text(
-                            "Thớt",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(MaterialTheme.colorScheme.primaryContainer)
-                                .padding(horizontal = 6.dp, vertical = 1.dp),
-                        )
+                        Tag("Thớt", MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer)
                     }
                 }
                 Text(
                     listOfNotNull(post.authorTitle, post.time).joinToString(" · "),
-                    fontSize = 12.sp,
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
             if (post.number != null) {
-                Text(post.number, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    post.number,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
-            IconButton(onClick = onMore, modifier = Modifier.size(40.dp)) {
+            IconButton(shapes = IconButtonDefaults.shapes(), onClick = onMore, modifier = Modifier.size(40.dp)) {
                 Icon(
                     Icons.Filled.MoreVert,
                     "Thao tác với bài viết",
@@ -1006,24 +998,31 @@ private fun PostHeader(post: Post, bg: Color, modifier: Modifier, onMore: () -> 
     }
 }
 
-/** Cuối bài: dòng reaction (nếu có), khoảng trống và dải xám ngăn cách. */
+/** Cuối bài: dòng reaction (nếu có), góc bo dưới của card và khoảng hở tới bài sau. */
 @Composable
 private fun PostFooter(post: Post, bg: Color, modifier: Modifier) {
     Column(Modifier.fillMaxWidth()) {
-        Column(Modifier.fillMaxWidth().background(bg).then(modifier).padding(bottom = 12.dp)) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = PostInset)
+                .background(bg, RoundedCornerShape(bottomStart = CardCorner, bottomEnd = CardCorner))
+                .then(modifier)
+                .padding(bottom = 14.dp),
+        ) {
             if (post.reactionText != null) {
                 Spacer(Modifier.size(10.dp))
                 ReactionsRow(post.reactionIcons, post.reactionText)
             }
         }
-        FeedDivider()
+        CardGap()
     }
 }
 
 @Composable
 private fun ReactionsRow(icons: List<String>, text: String) {
     Row(Modifier.padding(horizontal = LocalReadingStyle.current.margin), verticalAlignment = Alignment.CenterVertically) {
-        // Icon cảm xúc chồng lên nhau như Facebook.
+        // Icon cảm xúc chồng lên nhau.
         Box {
             icons.take(3).forEachIndexed { i, url ->
                 AsyncImage(
@@ -1033,15 +1032,15 @@ private fun ReactionsRow(icons: List<String>, text: String) {
                         .offset(x = (i * 14).dp)
                         .size(20.dp)
                         .clip(CircleShape)
-                        .border(1.5.dp, MaterialTheme.colorScheme.surface, CircleShape)
-                        .background(MaterialTheme.colorScheme.surface),
+                        .border(1.5.dp, MaterialTheme.colorScheme.card, CircleShape)
+                        .background(MaterialTheme.colorScheme.card),
                 )
             }
         }
         Spacer(Modifier.width(14.dp * (icons.take(3).size.coerceAtLeast(1) - 1) + 8.dp))
         Text(
             text,
-            fontSize = 13.sp,
+            style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -1049,6 +1048,7 @@ private fun ReactionsRow(icons: List<String>, text: String) {
     }
 }
 
+/** Thanh chuyển trang nổi ở đáy màn hình, trượt đi cùng thanh tiêu đề khi cuộn. */
 @Composable
 private fun PageBar(
     page: Int,
@@ -1058,35 +1058,31 @@ private fun PageBar(
     onPick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 8.dp, modifier = modifier) {
-        Column(Modifier.navigationBarsPadding()) {
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                IconButton(onClick = { onGo(1) }, enabled = enabled && page > 1) {
-                    Icon(Icons.Filled.FirstPage, "Trang đầu")
-                }
-                IconButton(onClick = { onGo(page - 1) }, enabled = enabled && page > 1) {
-                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Trang trước")
-                }
-                Text(
-                    "Trang $page / $total",
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant)
-                        .clickable(enabled = enabled, onClick = onPick)
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                )
-                IconButton(onClick = { onGo(page + 1) }, enabled = enabled && page < total) {
-                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Trang sau")
-                }
-                IconButton(onClick = { onGo(total) }, enabled = enabled && page < total) {
-                    Icon(Icons.Filled.LastPage, "Trang cuối")
-                }
+    Box(
+        modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        HorizontalFloatingToolbar(
+            expanded = true,
+            colors = FloatingToolbarDefaults.vibrantFloatingToolbarColors(),
+        ) {
+            IconButton(shapes = IconButtonDefaults.shapes(), onClick = { onGo(1) }, enabled = enabled && page > 1) {
+                Icon(Icons.Filled.FirstPage, "Trang đầu")
+            }
+            IconButton(shapes = IconButtonDefaults.shapes(), onClick = { onGo(page - 1) }, enabled = enabled && page > 1) {
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Trang trước")
+            }
+            TextButton(
+                shapes = ButtonDefaults.shapes(),
+                onClick = onPick,
+                enabled = enabled,
+                colors = ButtonDefaults.textButtonColors(contentColor = LocalContentColor.current),
+            ) { Text("$page / $total") }
+            IconButton(shapes = IconButtonDefaults.shapes(), onClick = { onGo(page + 1) }, enabled = enabled && page < total) {
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Trang sau")
+            }
+            IconButton(shapes = IconButtonDefaults.shapes(), onClick = { onGo(total) }, enabled = enabled && page < total) {
+                Icon(Icons.Filled.LastPage, "Trang cuối")
             }
         }
     }
@@ -1121,8 +1117,8 @@ private fun PagePickerDialog(current: Int, total: Int, onDismiss: () -> Unit, on
             }
         },
         confirmButton = {
-            TextButton(onClick = { onGo((text.toIntOrNull() ?: current).coerceIn(1, total)) }) { Text("Đi") }
+            TextButton(shapes = ButtonDefaults.shapes(), onClick = { onGo((text.toIntOrNull() ?: current).coerceIn(1, total)) }) { Text("Đi") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Huỷ") } },
+        dismissButton = { TextButton(shapes = ButtonDefaults.shapes(), onClick = onDismiss) { Text("Huỷ") } },
     )
 }

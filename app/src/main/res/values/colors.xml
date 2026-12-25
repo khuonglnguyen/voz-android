@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="window_bg">#F0F2F5</color>
+    <!-- Cùng màu nền màn hình trong app (surfaceContainer) khi màu lấy theo hình nền. -->
+    <color name="window_bg">@android:color/system_surface_container_light</color>
     <color name="ic_launcher_bg">#1877F2</color>
 </resources>

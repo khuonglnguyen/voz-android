@@ -3,13 +3,9 @@ package com.vozreader.app.data.media
 import android.content.ContentValues
 import android.content.Context
 import android.graphics.BitmapFactory
-import android.media.MediaScannerConnection
-import android.os.Build
-import android.os.Environment
 import android.provider.MediaStore
 import android.webkit.MimeTypeMap
 import android.widget.Toast
-import androidx.annotation.RequiresApi
 import coil3.SingletonImageLoader
 import com.vozreader.app.data.net.VozClient
 import kotlinx.coroutines.CancellationException
@@ -69,7 +65,7 @@ class ImageSaver(context: Context) {
             val mime = options.outMimeType ?: throw IOException("nội dung tải về không phải ảnh")
             val extension = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime) ?: mime.substringAfter('/')
             val name = "voz_${System.currentTimeMillis()}.$extension"
-            if (Build.VERSION.SDK_INT >= 29) insertToMediaStore(temp, name, mime) else copyToPictures(temp, name, mime)
+            insertToMediaStore(temp, name, mime)
         } finally {
             temp.delete()
         }
@@ -89,7 +85,6 @@ class ImageSaver(context: Context) {
         }
     }
 
-    @RequiresApi(29)
     private fun insertToMediaStore(source: File, name: String, mime: String) {
         val resolver = context.contentResolver
         val values = ContentValues().apply {
@@ -109,21 +104,6 @@ class ImageSaver(context: Context) {
             resolver.delete(uri, null, null)
             throw e
         }
-    }
-
-    /** Android 8–9: ghi thẳng ra bộ nhớ ngoài (cần quyền WRITE_EXTERNAL_STORAGE). */
-    @Suppress("DEPRECATION")
-    private fun copyToPictures(source: File, name: String, mime: String) {
-        val dir = File(Environment.getExternalStorageDirectory(), FOLDER)
-        if (!dir.isDirectory && !dir.mkdirs()) throw IOException("không tạo được thư mục")
-        val target = File(dir, name)
-        try {
-            source.copyTo(target)
-        } catch (e: Exception) {
-            target.delete()
-            throw e
-        }
-        MediaScannerConnection.scanFile(context, arrayOf(target.path), arrayOf(mime), null)
     }
 
     private companion object {

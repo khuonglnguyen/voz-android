@@ -1,15 +1,21 @@
 package com.vozreader.app.ui.forum
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -18,9 +24,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -31,6 +35,7 @@ import com.vozreader.app.ui.PagedList
 import com.vozreader.app.ui.components.LocalExpandTopBar
 import com.vozreader.app.ui.feed.BookmarkAwareViewModel
 import com.vozreader.app.ui.feed.ThreadFeed
+import com.vozreader.app.ui.theme.page
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
@@ -50,7 +55,6 @@ class ForumViewModel(val url: String, initialTitle: String) : BookmarkAwareViewM
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ForumScreen(url: String, initialTitle: String) {
     val navigator = LocalNavigator.current
@@ -63,26 +67,27 @@ fun ForumScreen(url: String, initialTitle: String) {
 
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = MaterialTheme.colorScheme.page,
+        // Lề đáy để danh sách tự chừa (bottomInset), cho card chạy xuống dưới vạch cử chỉ.
+        contentWindowInsets = ScaffoldDefaults.contentWindowInsets
+            .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
         topBar = {
             TopAppBar(
                 scrollBehavior = scrollBehavior,
-                title = {
-                    Text(title, fontWeight = FontWeight.Bold, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                },
+                title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = {
-                    IconButton(onClick = navigator::back) {
+                    IconButton(shapes = IconButtonDefaults.shapes(), onClick = navigator::back) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, "Quay lại")
                     }
                 },
                 actions = {
-                    IconButton(onClick = { navigator.openExternal(url) }) {
+                    IconButton(shapes = IconButtonDefaults.shapes(), onClick = { navigator.openExternal(url) }) {
                         Icon(Icons.AutoMirrored.Outlined.OpenInNew, "Mở trên trình duyệt")
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    scrolledContainerColor = MaterialTheme.colorScheme.surface,
+                    containerColor = MaterialTheme.colorScheme.page,
+                    scrolledContainerColor = MaterialTheme.colorScheme.page,
                 ),
             )
         },
@@ -96,6 +101,7 @@ fun ForumScreen(url: String, initialTitle: String) {
                     onToggleSave = vm::toggleSave,
                     onOpened = vm::markOpened,
                     showForum = false,
+                    bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
                 )
             }
         }
