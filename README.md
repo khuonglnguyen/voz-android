@@ -65,5 +65,14 @@ app/src/main/java/com/vozreader/app/
 ```
 
 Bản release được ký bằng `keystore/voz-release.jks`, thông tin ký nằm trong `keystore.properties` (cả hai đã gitignore).
+
+Khoá được cất trong một bucket R2 riêng tư. Máy mới chỉ cần đăng nhập đúng tài khoản Cloudflare rồi lấy về (cần Node.js):
+
+```bash
+npx wrangler login
+scripts/signing-key.sh pull     # push: đưa khoá của máy này lên R2
+```
+
+Tài khoản đăng nhập có nhiều account thì đặt thêm `CLOUDFLARE_ACCOUNT_ID`. Không bao giờ mở công khai bucket này.
 Phải sao lưu 2 file này: mất keystore thì không thể phát hành bản cập nhật đè lên bản đã cài.
 Nếu không có `keystore.properties`, bản build sẽ ký tạm bằng debug key.

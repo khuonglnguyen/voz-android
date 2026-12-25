@@ -13,4 +13,5 @@
 # Release signing (KHÔNG commit)
 /keystore.properties
 /keystore/
+/.wrangler/
 /dist/

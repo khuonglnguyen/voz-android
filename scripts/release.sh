@@ -11,7 +11,7 @@ REPO="${RELEASE_REPO:-khuonglnguyen/voz-android}"
 NOTES="${1:-}"
 
 # Bản cập nhật phải ký cùng khoá với bản đã cài, nên không cho phát hành bằng debug key.
-[ -f keystore.properties ] || { echo "Thiếu keystore.properties: không thể ký bản phát hành" >&2; exit 1; }
+[ -f keystore.properties ] || { echo "Thiếu keystore.properties: chạy scripts/signing-key.sh pull để lấy khoá ký" >&2; exit 1; }
 
 VERSION_NAME=$(sed -n 's/^ *versionName = "\(.*\)".*/\1/p' app/build.gradle.kts)
 VERSION_CODE=$(sed -n 's/^ *versionCode = \([0-9]*\).*/\1/p' app/build.gradle.kts)
