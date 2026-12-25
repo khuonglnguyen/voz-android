@@ -18,8 +18,8 @@ android {
         applicationId = "com.vozreader.app"
         minSdk = 35
         targetSdk = 37
-        versionCode = 11
-        versionName = "1.0.10"
+        versionCode = 12
+        versionName = "1.1.0"
 
         // update.json đính kèm bản phát hành mới nhất trên GitHub Releases (xem scripts/release.sh).
         buildConfigField(
