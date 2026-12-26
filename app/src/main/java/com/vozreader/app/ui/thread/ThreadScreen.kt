@@ -171,14 +171,9 @@ fun ThreadScreen(url: String, initialPage: Int?, resumeAt: ReadAnchor? = null, r
     val summary by vm.summary.collectAsStateWithLifecycle()
     var showSummary by rememberSaveable { mutableStateOf(false) }
     var showAiSettings by rememberSaveable { mutableStateOf(false) }
-    val aiSettings = VozApp.instance.aiSettings
-    /** Mở bản tóm tắt; chưa có key thì hỏi key trước. */
     val openSummary: () -> Unit = {
-        if (aiSettings.value.key == null) showAiSettings = true
-        else {
-            if (vm.summary.value == null) vm.summarize()
-            showSummary = true
-        }
+        if (vm.summary.value == null) vm.summarize()
+        showSummary = true
     }
     val margin = LocalReadingStyle.current.margin
     val pages = state.pages
@@ -658,7 +653,13 @@ fun ThreadScreen(url: String, initialPage: Int?, resumeAt: ReadAnchor? = null, r
                     CompositionLocalProvider(LocalExpandTopBar provides expandBars) {
                         ScrollFab(
                             listState,
-                            Modifier.padding(end = 16.dp, bottom = if (showPageBar) 12.dp else navBottom + 16.dp),
+                            Modifier
+                                .padding(end = 16.dp, bottom = if (showPageBar) 12.dp else navBottom + 16.dp)
+                                .offset {
+                                    // Thanh chuyển trang trượt xuống hết thì nút vẫn phải nằm trên thanh điều hướng của máy.
+                                    val nav = if (showPageBar) navBottom.toPx() else 0f
+                                    IntOffset(0, -(nav * scrollBehavior.state.collapsedFraction).roundToInt())
+                                },
                             allowDown = true,
                         )
                     }
@@ -743,6 +744,7 @@ fun ThreadScreen(url: String, initialPage: Int?, resumeAt: ReadAnchor? = null, r
         if (current == null) LaunchedEffect(Unit) { showSummary = false }
         else SummarySheet(
             state = current,
+            free = VozApp.instance.aiSettings.value.provider.keyUrl == null,
             textScale = textScale,
             onRetry = vm::summarize,
             onSettings = { showSummary = false; showAiSettings = true },
@@ -752,12 +754,10 @@ fun ThreadScreen(url: String, initialPage: Int?, resumeAt: ReadAnchor? = null, r
     if (showAiSettings) {
         AiSettingsDialog(
             onDismiss = { showAiSettings = false },
-            // Vừa nhập hoặc đổi key ngay trong thread thì tóm tắt luôn.
-            onSaved = { config ->
-                if (config.key != null) {
-                    vm.summarize()
-                    showSummary = true
-                }
+            // Vừa đổi cài đặt ngay trong thread thì tóm tắt lại luôn.
+            onSaved = {
+                vm.summarize()
+                showSummary = true
             },
         )
     }

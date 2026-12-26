@@ -19,7 +19,13 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 /** Lỗi khi gọi AI, đã viết thành câu cho người dùng đọc. */
-class AiException(message: String, cause: Throwable? = null) : IOException(message, cause)
+open class AiException(message: String, cause: Throwable? = null) : IOException(message, cause)
+
+/** Chưa tới được nhà cung cấp, nên đổi model cũng không khá hơn. */
+class AiNetworkException(message: String, cause: Throwable) : AiException(message, cause)
+
+/** [model]: model đã viết câu trả lời, có thể là model dự phòng. */
+class AiReply(val text: String, val model: String)
 
 /** Gọi API kiểu OpenAI (`/chat/completions`) của các [AiProvider]. */
 class AiClient {
@@ -33,10 +39,20 @@ class AiClient {
             .build()
     }
 
-    suspend fun chat(config: AiConfig, system: String, user: String): String {
+    suspend fun chat(config: AiConfig, system: String, user: String): AiReply {
+        val fallback = config.provider.fallbackModel?.takeIf { it != config.model }
+        return try {
+            chatOnce(config, system, user)
+        } catch (e: AiException) {
+            if (fallback == null || e is AiNetworkException) throw e
+            chatOnce(config.copy(models = config.models + (config.provider to fallback)), system, user)
+        }
+    }
+
+    private suspend fun chatOnce(config: AiConfig, system: String, user: String): AiReply {
         val body = chatBody(config.provider, config.model, system, user)
         val json = send(config, "/chat/completions") { post(body.toRequestBody("application/json".toMediaType())) }
-        return parseReply(config.provider, json)
+        return AiReply(parseReply(config.provider, json), config.model)
     }
 
     /** Các model viết được chữ mà key này dùng được, lấy từ nhà cung cấp. */
@@ -44,12 +60,13 @@ class AiClient {
 
     private suspend fun send(config: AiConfig, path: String, build: Request.Builder.() -> Unit = {}): JSONObject {
         val provider = config.provider
-        val key = config.key?.trim()?.ifEmpty { null } ?: throw AiException("Chưa nhập API key của ${provider.label}")
+        val key = config.key?.trim()?.ifEmpty { null }
+        if (key == null && provider.keyUrl != null) throw AiException("Chưa nhập API key của ${provider.label}")
         // Ký tự lạ (chép nhầm) sẽ làm OkHttp từ chối header.
-        if (key.any { it !in '!'..'~' }) throw AiException("API key của ${provider.label} có ký tự không hợp lệ")
+        if (key?.any { it !in '!'..'~' } == true) throw AiException("API key của ${provider.label} có ký tự không hợp lệ")
         val request = Request.Builder()
             .url(provider.baseUrl + path)
-            .header("Authorization", "Bearer $key")
+            .apply { if (key != null) header("Authorization", "Bearer $key") }
             .apply(build)
             .build()
         return withContext(Dispatchers.IO) {
@@ -60,7 +77,7 @@ class AiClient {
             } catch (e: AiException) {
                 throw e
             } catch (e: IOException) {
-                throw AiException("Không kết nối được tới ${provider.label}. Kiểm tra mạng rồi thử lại.", e)
+                throw AiNetworkException("Không kết nối được tới ${provider.label}. Kiểm tra mạng rồi thử lại.", e)
             }
         }
     }
@@ -138,6 +155,16 @@ internal val String.isFreeModel: Boolean get() = endsWith(":free") || this == "o
 
 private fun errorMessage(provider: AiProvider, model: String, code: Int, detail: String): String {
     val name = provider.label
+    if (provider.keyUrl == null) {
+        // Người dùng không có key hay tài khoản nào để sửa, chỉ có thể chờ hoặc chuyển sang key của mình.
+        val text = when {
+            code == 413 -> "Nội dung thread quá dài so với giới hạn của $name. Chọn mức độ tóm tắt thấp hơn"
+            code == 429 -> "Đã hết lượt của $name. Chờ một lúc rồi thử lại"
+            code >= 500 -> "$name đang quá tải hoặc gặp lỗi. Thử lại sau"
+            else -> "$name đang không dùng được (lỗi $code). Thử lại sau"
+        }
+        return "$text, hoặc dùng API key của bạn trong Cài đặt AI."
+    }
     val badKey = code == 401 || (code == 400 && detail.contains("api key", ignoreCase = true))
     val text = when {
         // Khỏi kèm chi tiết: có bên chép lại một phần key trong đó.

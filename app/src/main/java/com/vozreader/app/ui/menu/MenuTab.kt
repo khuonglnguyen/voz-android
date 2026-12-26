@@ -243,7 +243,7 @@ fun MenuTab() {
                 leading = { Icon(Icons.Outlined.AutoAwesome, null) },
                 supporting = {
                     Text(
-                        if (aiConfig.key == null) "Chưa có API key"
+                        if (aiConfig.key == null) "${aiConfig.provider.label} · ${aiConfig.level.label}"
                         else "${aiConfig.provider.label} · ${aiConfig.model} · ${aiConfig.level.label}",
                     )
                 },
