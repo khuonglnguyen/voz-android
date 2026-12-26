@@ -100,6 +100,8 @@ dependencies {
     debugImplementation(libs.androidx.compose.ui.tooling)
 
     testImplementation(libs.junit)
+    // org.json trong android.jar của unit test chỉ là vỏ rỗng, cần bản thật.
+    testImplementation(libs.json)
 }
 
 tasks.withType<Test>().configureEach {

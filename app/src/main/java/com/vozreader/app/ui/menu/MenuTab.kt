@@ -17,6 +17,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CleaningServices
 import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.SystemUpdate
@@ -94,6 +95,8 @@ fun MenuTab() {
     val blockedWords by remember(repo) { repo.blockedWords() }.collectAsStateWithLifecycle(emptyList())
     var showWords by rememberSaveable { mutableStateOf(false) }
     var showHidden by rememberSaveable { mutableStateOf(false) }
+    val aiConfig by VozApp.instance.aiSettings.flow.collectAsStateWithLifecycle()
+    var showAi by rememberSaveable { mutableStateOf(false) }
     val updater = VozApp.instance.updater
     val updateState by updater.state.collectAsStateWithLifecycle()
 
@@ -232,6 +235,21 @@ fun MenuTab() {
             ) { Text("Người dùng đã ẩn") }
         }
 
+        GroupLabel("Tóm tắt thread bằng AI")
+        Group {
+            GroupItem(
+                0, 1,
+                onClick = { showAi = true },
+                leading = { Icon(Icons.Outlined.AutoAwesome, null) },
+                supporting = {
+                    Text(
+                        if (aiConfig.key == null) "Chưa có API key"
+                        else "${aiConfig.provider.label} · ${aiConfig.model} · ${aiConfig.level.label}",
+                    )
+                },
+            ) { Text("Nhà cung cấp, API key, mức độ tóm tắt") }
+        }
+
         GroupLabel("Khác")
         Group {
             GroupItem(
@@ -284,6 +302,7 @@ fun MenuTab() {
             onDismiss = { showWords = false },
         )
     }
+    if (showAi) AiSettingsDialog(onDismiss = { showAi = false })
     if (showHidden) {
         HiddenUsersDialog(hiddenUsers, onUnhide = repo::unhideUser, onDismiss = { showHidden = false })
     }

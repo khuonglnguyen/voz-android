@@ -39,6 +39,7 @@ import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.FirstPage
 import androidx.compose.material.icons.filled.LastPage
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.Pages
@@ -139,6 +140,7 @@ import com.vozreader.app.ui.components.Tag
 import com.vozreader.app.ui.components.ThreadSkeleton
 import com.vozreader.app.ui.components.blurDialogProperties
 import com.vozreader.app.ui.components.contentType
+import com.vozreader.app.ui.menu.AiSettingsDialog
 import com.vozreader.app.ui.theme.LocalReadingStyle
 import com.vozreader.app.ui.theme.card
 import com.vozreader.app.ui.theme.page
@@ -166,6 +168,18 @@ fun ThreadScreen(url: String, initialPage: Int?, resumeAt: ReadAnchor? = null, r
     val continuous = settings.pagingMode.flow.collectAsStateWithLifecycle().value == PagingMode.SCROLL
     val quote by vm.quote.collectAsStateWithLifecycle()
     val repliesOf by vm.repliesOf.collectAsStateWithLifecycle()
+    val summary by vm.summary.collectAsStateWithLifecycle()
+    var showSummary by rememberSaveable { mutableStateOf(false) }
+    var showAiSettings by rememberSaveable { mutableStateOf(false) }
+    val aiSettings = VozApp.instance.aiSettings
+    /** Mở bản tóm tắt; chưa có key thì hỏi key trước. */
+    val openSummary: () -> Unit = {
+        if (aiSettings.value.key == null) showAiSettings = true
+        else {
+            if (vm.summary.value == null) vm.summarize()
+            showSummary = true
+        }
+    }
     val margin = LocalReadingStyle.current.margin
     val pages = state.pages
     /** Trang đầu đang hiện: tiêu đề, URL, chuyên mục của thread lấy từ đây. */
@@ -443,6 +457,13 @@ fun ThreadScreen(url: String, initialPage: Int?, resumeAt: ReadAnchor? = null, r
                                         onClick = { menuOpen = false; showPicker = true },
                                     )
                                 }
+                                if (page != null) {
+                                    DropdownMenuItem(
+                                        text = { Text("Tóm tắt bằng AI") },
+                                        leadingIcon = { Icon(Icons.Outlined.AutoAwesome, null) },
+                                        onClick = { menuOpen = false; openSummary() },
+                                    )
+                                }
                                 DropdownMenuItem(
                                     text = { Text("Tải lại") },
                                     leadingIcon = { Icon(Icons.Outlined.Refresh, null) },
@@ -714,6 +735,30 @@ fun ThreadScreen(url: String, initialPage: Int?, resumeAt: ReadAnchor? = null, r
                 goToPost(id)
             },
             onDismiss = vm::closeReplies,
+        )
+    }
+    if (showSummary) {
+        // App bị kill rồi mở lại thì bản tóm tắt đã mất: đóng sheet, không tự gọi AI lần nữa.
+        val current = summary
+        if (current == null) LaunchedEffect(Unit) { showSummary = false }
+        else SummarySheet(
+            state = current,
+            textScale = textScale,
+            onRetry = vm::summarize,
+            onSettings = { showSummary = false; showAiSettings = true },
+            onDismiss = { showSummary = false },
+        )
+    }
+    if (showAiSettings) {
+        AiSettingsDialog(
+            onDismiss = { showAiSettings = false },
+            // Vừa nhập hoặc đổi key ngay trong thread thì tóm tắt luôn.
+            onSaved = { config ->
+                if (config.key != null) {
+                    vm.summarize()
+                    showSummary = true
+                }
+            },
         )
     }
     selectPost?.let { post -> SelectTextDialog(post, onDismiss = { selectPost = null }) }

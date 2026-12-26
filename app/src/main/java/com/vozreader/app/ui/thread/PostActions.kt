@@ -76,7 +76,7 @@ fun List<ContentBlock>.plainText(): String = joinToString("\n\n") { b ->
 
 /** Chép chữ vào clipboard. Hệ thống tự hiện thông báo đã chép. */
 @Composable
-private fun rememberCopier(): (String) -> Unit {
+internal fun rememberCopier(): (String) -> Unit {
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
     return remember(clipboard, scope) {

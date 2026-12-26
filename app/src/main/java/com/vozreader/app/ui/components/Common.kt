@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import com.vozreader.app.data.ai.AiException
 import com.vozreader.app.data.net.CloudflareChallengeException
 import com.vozreader.app.data.net.VozException
 import com.vozreader.app.ui.LocalNavigator
@@ -96,7 +97,7 @@ fun FooterLoading() {
 
 fun Throwable.friendlyMessage(): String = when (this) {
     is CloudflareChallengeException -> "Voz đang yêu cầu xác minh bạn không phải robot."
-    is VozException -> message ?: "Có lỗi xảy ra"
+    is VozException, is AiException -> message ?: "Có lỗi xảy ra"
     is IOException -> "Không kết nối được tới voz.vn. Kiểm tra mạng rồi thử lại."
     else -> message ?: toString()
 }

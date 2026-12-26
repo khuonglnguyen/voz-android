@@ -10,6 +10,8 @@ import coil3.gif.AnimatedImageDecoder
 import coil3.memory.MemoryCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.crossfade
+import com.vozreader.app.data.ai.AiClient
+import com.vozreader.app.data.ai.AiSettings
 import com.vozreader.app.data.local.AppDatabase
 import com.vozreader.app.data.local.Settings
 import com.vozreader.app.data.media.ImageSaver
@@ -31,6 +33,10 @@ class VozApp : Application(), SingletonImageLoader.Factory {
     lateinit var imageSaver: ImageSaver
         private set
 
+    lateinit var aiSettings: AiSettings
+        private set
+    val aiClient = AiClient()
+
     override fun onCreate() {
         super.onCreate()
         instance = this
@@ -43,6 +49,7 @@ class VozApp : Application(), SingletonImageLoader.Factory {
         )
         updater = AppUpdater(this)
         imageSaver = ImageSaver(this)
+        aiSettings = AiSettings(this)
     }
 
     // Coil dùng chung OkHttp (cùng User-Agent và cookie) để tải được ảnh qua proxy của voz.

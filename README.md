@@ -15,6 +15,7 @@
 - **Xem trả lời**: cuối bài có nút "N trả lời" mở danh sách các bài trích dẫn bài đó (tính trong các trang đang hiện).
 - **Ẩn người dùng**: bài của người bị ẩn thu lại thành một dòng, chạm để xem; thread họ lập không hiện ở bảng tin và box. Quản lý trong Menu > Người dùng đã ẩn.
 - **Chặn từ khoá**: thread có từ bị chặn trong tiêu đề không hiện ở bảng tin và box (khớp nguyên từ, phân biệt dấu). Quản lý trong Menu > Từ khoá đã chặn.
+- **Tóm tắt thread bằng AI** (miễn phí trong app, dùng API key của bạn): chọn Gemini, DeepSeek, OpenRouter hoặc Groq, nhập key và chọn model trong Menu, rồi mở thread > ⋮ > Tóm tắt bằng AI. Mức độ tóm tắt chỉnh được: Nhanh (3 trang), Vừa (5), Kỹ (10), Cả thread (tối đa 30); thread dài hơn thì đọc trang đầu và các trang cuối. Nội dung bài (không kèm tên người viết) được gửi thẳng tới nhà cung cấp đã chọn; key chỉ lưu trên máy.
 - **Tìm trong Đã lưu và Lịch sử**: tìm ngay trên máy theo tiêu đề, box, người đăng; gõ không dấu cũng ra.
 - **Nhấn giữ bài viết**: sao chép nội dung, chọn một phần văn bản, sao chép/chia sẻ link bài, ẩn người viết, xem trang cá nhân.
 - Thanh tiêu đề và thanh chuyển trang nổi tự ẩn khi cuộn, nút nổi lên đầu / xuống cuối, khung xương (skeleton) khi đang tải.
@@ -49,6 +50,7 @@ app/src/main/java/com/vozreader/app/
 │   ├── parser/VozParser.kt     HTML → box, thread, bài viết, kết quả tìm kiếm
 │   ├── parser/ContentParser.kt nội dung bài (bbWrapper) → các block để vẽ bằng Compose
 │   ├── repo/VozRepository.kt   URL và phân trang
+│   ├── ai/                     Tóm tắt thread: nhà cung cấp, API key, gọi API
 │   └── local/                  Room (bookmark), cài đặt
 └── ui/
     ├── main/      màn chính + tab

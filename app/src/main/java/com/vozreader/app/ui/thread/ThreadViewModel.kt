@@ -4,6 +4,10 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.vozreader.app.VozApp
+import com.vozreader.app.data.ai.AiException
+import com.vozreader.app.data.ai.summaryPages
+import com.vozreader.app.data.ai.summaryPrompt
+import com.vozreader.app.data.ai.threadDigest
 import com.vozreader.app.data.local.BookmarkEntity
 import com.vozreader.app.data.model.Post
 import com.vozreader.app.data.model.ThreadPage
@@ -28,6 +32,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 data class ThreadUiState(
     /** Các trang đang hiện, liên tiếp và tăng dần. Chế độ phân trang thì luôn chỉ có một trang. */
@@ -89,6 +94,21 @@ sealed interface QuoteState {
     data class Failed(override val postId: String, val error: Throwable) : QuoteState
 }
 
+/** Bản tóm tắt thread bằng AI. */
+sealed interface SummaryState {
+    /** [step]: đang làm gì, để hiện cho người dùng. */
+    data class Loading(val step: String) : SummaryState
+    data class Loaded(
+        val text: String,
+        val postCount: Int,
+        val pages: List<Int>,
+        val totalPages: Int,
+        val provider: String,
+        val model: String,
+    ) : SummaryState
+    data class Failed(val error: Throwable) : SummaryState
+}
+
 /** Chỗ đang đọc trong một trang: key của item đầu tiên đang hiện trong LazyColumn và độ lệch (px). */
 data class ReadAnchor(val key: String, val offset: Int)
 
@@ -147,6 +167,11 @@ class ThreadViewModel(
     private val _repliesOf = MutableStateFlow<Post?>(null)
     val repliesOf: StateFlow<Post?> = _repliesOf.asStateFlow()
 
+    private val _summary = MutableStateFlow<SummaryState?>(null)
+    /** Null khi chưa tóm tắt lần nào. Giữ lại tới khi rời thread để mở lại sheet không phải gọi AI lần nữa. */
+    val summary: StateFlow<SummaryState?> = _summary.asStateFlow()
+    private var summaryJob: Job? = null
+
     private var job: Job? = null
     private var appendJob: Job? = null
     private var prependJob: Job? = null
@@ -182,6 +207,7 @@ class ThreadViewModel(
                     s.appendError is CloudflareChallengeException -> loadNext()
                     s.prependError is CloudflareChallengeException -> loadPrevious()
                 }
+                if ((_summary.value as? SummaryState.Failed)?.error is CloudflareChallengeException) summarize()
             }
         }
     }
@@ -361,6 +387,47 @@ class ThreadViewModel(
     fun closeQuote() {
         quoteJob?.cancel()
         _quote.value = null
+    }
+
+    /** Tóm tắt thread bằng AI đang chọn trong Menu. Trang nào đang hiện sẵn thì dùng luôn, còn lại mới tải. */
+    fun summarize() {
+        val s = _state.value
+        val base = s.first ?: return
+        val app = VozApp.instance
+        val config = app.aiSettings.value
+        val hidden = view.value.hiddenUsers
+        summaryJob?.cancel()
+        _summary.value = SummaryState.Loading("Đang gom bài viết…")
+        summaryJob = viewModelScope.launch {
+            _summary.value = try {
+                val wanted = summaryPages(s.totalPages, config.level.maxPages)
+                suspend fun digestOf(pages: List<ThreadPage>) = withContext(Dispatchers.Default) {
+                    threadDigest(base.title, pages, hidden, config.provider.maxChars)
+                }
+                // Tải lần lượt chứ không song song, cho nhẹ voz: trang 1, rồi từ trang cuối ngược lên.
+                // Đủ giới hạn của nhà cung cấp thì thôi, trang cũ hơn có tải cũng không gửi được.
+                val pages = mutableListOf<ThreadPage>()
+                var digest = digestOf(pages)
+                for ((i, n) in (wanted.take(1) + wanted.drop(1).asReversed()).withIndex()) {
+                    pages += s.pages.firstOrNull { it.page == n } ?: run {
+                        _summary.value = SummaryState.Loading("Đang tải trang $n (${i + 1}/${wanted.size})…")
+                        repo.thread(base.url, n)
+                    }
+                    digest = digestOf(pages.sortedBy { it.page })
+                    if (digest.full) break
+                }
+                if (digest.postCount == 0) throw AiException("Thread này không có nội dung chữ để tóm tắt.")
+                _summary.value = SummaryState.Loading("${config.provider.label} đang tóm tắt ${digest.postCount} bài…")
+                val text = app.aiClient.chat(config, summaryPrompt(config.level), digest.text)
+                SummaryState.Loaded(
+                    text, digest.postCount, digest.pages, s.totalPages, config.provider.label, config.model,
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                SummaryState.Failed(e)
+            }
+        }
     }
 
     /**
