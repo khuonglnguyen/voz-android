@@ -4,6 +4,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.vozreader.app.VozApp
+import com.vozreader.app.data.filter.ThreadFilter
 import com.vozreader.app.data.local.BookmarkEntity
 import com.vozreader.app.data.local.HistoryEntity
 import com.vozreader.app.data.model.ThreadSummary
@@ -45,6 +46,10 @@ open class BookmarkAwareViewModel : ViewModel() {
     val history: StateFlow<Map<String, HistoryEntity>> = repo.history()
         .map { list -> list.associateBy { it.threadId } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
+    /** Bộ lọc người bị ẩn và từ khoá bị chặn, áp dụng lúc vẽ nên bỏ chặn là thread hiện lại ngay. */
+    val threadFilter: StateFlow<ThreadFilter> = repo.threadFilter()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ThreadFilter())
 
     fun markOpened(thread: ThreadSummary) = repo.markOpened(thread)
 

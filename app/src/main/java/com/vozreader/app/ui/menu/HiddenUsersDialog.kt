@@ -26,7 +26,10 @@ fun HiddenUsersDialog(names: List<String>, onUnhide: (String) -> Unit, onDismiss
         title = { Text("Người dùng đã ẩn") },
         text = {
             if (names.isEmpty()) {
-                Text("Chưa ẩn ai. Nhấn giữ một bài viết rồi chọn \"Ẩn bài của…\" để ẩn.")
+                Text(
+                    "Chưa ẩn ai. Nhấn giữ một bài viết rồi chọn \"Ẩn bài của…\" để ẩn. " +
+                        "Thread họ lập cũng không hiện ở bảng tin và box.",
+                )
             } else {
                 LazyColumn(Modifier.heightIn(max = 400.dp)) {
                     items(names, key = { it }) { name ->

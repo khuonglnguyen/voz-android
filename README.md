@@ -7,16 +7,18 @@
 ## Tính năng
 
 - **Bảng tin**: Nổi bật / Thịnh hành / Mới (lấy từ `/feeds/*`, có ảnh và đoạn xem trước, lượt Ưng/Gạch) và Bài mới (`/whats-new/posts`). Cuộn vô tận, kéo để làm mới.
-- **Box**: danh sách chuyên mục → danh sách thread của từng box.
+- **Box**: danh sách chuyên mục → danh sách thread của từng box. Nhấn giữ một box (hoặc bấm nút ghim trong box) để ghim lên đầu.
 - **Đọc thread**: mỗi bài là một card với avatar, quote thu gọn được, spoiler, code, smilie inline, video YouTube, link preview, cảm xúc. Thanh chuyển trang (đầu/trước/sau/cuối, nhảy tới trang). Bấm vào quote để nhảy tới bài gốc.
 - **Xem ảnh toàn màn hình**: vuốt giữa các ảnh của trang, chụm hoặc nhấp đúp để phóng to, lưu ảnh gốc về máy (`Pictures/Voz Reader`).
 - **Lưu thread** (Room): nhớ trang đang đọc dở để mở lại đúng chỗ. Vuốt sang ngang để xoá, có nút Hoàn tác.
 - **Lịch sử đọc**: tự ghi lại mọi thread đã mở kèm chỗ đọc dở. Trên bảng tin và box, thread đã đọc bị làm mờ, thread có bài mới hiện nhãn "+N bài mới". Mở thread ra có vạch "Bài mới từ đây" ở đúng bài đầu tiên chưa đọc.
 - **Xem trả lời**: cuối bài có nút "N trả lời" mở danh sách các bài trích dẫn bài đó (tính trong các trang đang hiện).
-- **Ẩn người dùng**: bài của người bị ẩn thu lại thành một dòng, chạm để xem. Quản lý trong Menu > Người dùng đã ẩn.
+- **Ẩn người dùng**: bài của người bị ẩn thu lại thành một dòng, chạm để xem; thread họ lập không hiện ở bảng tin và box. Quản lý trong Menu > Người dùng đã ẩn.
+- **Chặn từ khoá**: thread có từ bị chặn trong tiêu đề không hiện ở bảng tin và box (khớp nguyên từ, phân biệt dấu). Quản lý trong Menu > Từ khoá đã chặn.
+- **Tìm trong Đã lưu và Lịch sử**: tìm ngay trên máy theo tiêu đề, box, người đăng; gõ không dấu cũng ra.
 - **Nhấn giữ bài viết**: sao chép nội dung, chọn một phần văn bản, sao chép/chia sẻ link bài, ẩn người viết, xem trang cá nhân.
 - Thanh tiêu đề và thanh chuyển trang nổi tự ẩn khi cuộn, nút nổi lên đầu / xuống cuối, khung xương (skeleton) khi đang tải.
-- **Tìm kiếm**: voz bật Cloudflare cho trang tìm kiếm, app mở WebView để xác minh một lần, sau đó chép cookie về cho phần tải trang. Nếu voz không cho khách tìm, có nút "Tìm bằng Google".
+- **Tìm kiếm**: voz bật Cloudflare cho trang tìm kiếm, app mở WebView để xác minh một lần, sau đó chép cookie về cho phần tải trang. Nếu voz không cho khách tìm, có nút "Tìm bằng Google". Nhớ 20 từ khoá tìm gần nhất.
 - **Màu theo hình nền** (Material You), theo hệ thống / sáng / tối / Sepia, nền đen AMOLED, chỉnh cỡ chữ, xoá bộ nhớ đệm.
 - Mở link `voz.vn/t/...` từ app khác bằng Voz Reader.
 

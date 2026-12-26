@@ -1,13 +1,22 @@
 package com.vozreader.app.data.repo
 
 import android.os.SystemClock
+import com.vozreader.app.data.filter.ThreadFilter
+import com.vozreader.app.data.filter.normalizeText
+import com.vozreader.app.data.local.BlockedWordDao
+import com.vozreader.app.data.local.BlockedWordEntity
 import com.vozreader.app.data.local.BookmarkDao
 import com.vozreader.app.data.local.BookmarkEntity
 import com.vozreader.app.data.local.HiddenUserDao
 import com.vozreader.app.data.local.HiddenUserEntity
 import com.vozreader.app.data.local.HistoryDao
 import com.vozreader.app.data.local.HistoryEntity
+import com.vozreader.app.data.local.PinnedForumDao
+import com.vozreader.app.data.local.PinnedForumEntity
+import com.vozreader.app.data.local.SearchHistoryDao
+import com.vozreader.app.data.local.SearchHistoryEntity
 import com.vozreader.app.data.local.exactCount
+import com.vozreader.app.data.local.forumKey
 import com.vozreader.app.data.model.ForumCategory
 import com.vozreader.app.data.model.Post
 import com.vozreader.app.data.model.SearchResultPage
@@ -19,6 +28,9 @@ import com.vozreader.app.data.parser.VozParser
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -43,6 +55,9 @@ class VozRepository(
     private val bookmarkDao: BookmarkDao,
     private val historyDao: HistoryDao,
     private val hiddenUserDao: HiddenUserDao,
+    private val pinnedForumDao: PinnedForumDao,
+    private val blockedWordDao: BlockedWordDao,
+    private val searchHistoryDao: SearchHistoryDao,
 ) {
     private val threadPages = ThreadPageCache(SystemClock::elapsedRealtime)
 
@@ -107,6 +122,39 @@ class VozRepository(
     fun hiddenUsers() = hiddenUserDao.observeNames()
     fun hideUser(name: String) = write { hiddenUserDao.upsert(HiddenUserEntity(name, System.currentTimeMillis())) }
     fun unhideUser(name: String) = write { hiddenUserDao.delete(name) }
+
+    // ---------- Từ khoá bị chặn ----------
+
+    fun blockedWords() = blockedWordDao.observeWords()
+    fun blockWord(text: String) {
+        val word = normalizeText(text)
+        if (word.isNotEmpty()) write { blockedWordDao.upsert(BlockedWordEntity(word, System.currentTimeMillis())) }
+    }
+    fun unblockWord(word: String) = write { blockedWordDao.delete(word) }
+
+    /** Bộ lọc cho bảng tin và box, gộp người bị ẩn và từ khoá bị chặn. */
+    fun threadFilter(): Flow<ThreadFilter> =
+        combine(hiddenUsers().distinctUntilChanged(), blockedWords().distinctUntilChanged(), ::ThreadFilter)
+
+    // ---------- Box đã ghim ----------
+
+    fun pinnedForums() = pinnedForumDao.observeAll()
+    fun pinForum(url: String, title: String) = write {
+        pinnedForumDao.upsert(
+            PinnedForumEntity(forumKey(url), title, VozClient.absolute(url), System.currentTimeMillis()),
+        )
+    }
+    fun unpinForum(url: String) = write { pinnedForumDao.delete(forumKey(url)) }
+
+    // ---------- Từ khoá đã tìm ----------
+
+    fun searchHistory() = searchHistoryDao.observeKeywords()
+    fun recordSearch(keyword: String) = write {
+        searchHistoryDao.upsert(SearchHistoryEntity(keyword, System.currentTimeMillis()))
+        searchHistoryDao.trim(SEARCH_LIMIT)
+    }
+    fun removeSearch(keyword: String) = write { searchHistoryDao.delete(keyword) }
+    fun clearSearchHistory() = write { searchHistoryDao.clear() }
 
     // ---------- Lịch sử đọc ----------
 
@@ -244,6 +292,7 @@ class VozRepository(
 
     companion object {
         private const val HISTORY_LIMIT = 500
+        private const val SEARCH_LIMIT = 20
         private val PAGE_SUFFIX = Regex("""page-\d+/?$""")
         private val THREAD_TAIL = Regex("""(page-\d+|post-\d+|latest|unread)/?$""")
 

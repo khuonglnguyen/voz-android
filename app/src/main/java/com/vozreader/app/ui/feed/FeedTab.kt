@@ -4,13 +4,16 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -18,11 +21,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.vozreader.app.data.filter.ThreadFilter
 import com.vozreader.app.data.local.HistoryEntity
 import com.vozreader.app.data.model.ThreadSummary
 import com.vozreader.app.data.repo.FeedKind
@@ -41,6 +46,9 @@ import com.vozreader.app.ui.components.ThreadCard
 import com.vozreader.app.ui.components.ThreadCardSkeleton
 import com.vozreader.app.ui.components.readStateOf
 
+/** Từng này thread cuối danh sách đều bị lọc thì thôi tự tải thêm, để người dùng bấm. */
+private const val MAX_HIDDEN_TAIL = 60
+
 @Composable
 fun FeedTab(vm: FeedViewModel = viewModel { FeedViewModel(createSavedStateHandle()) }) {
     val kind by vm.kind.collectAsStateWithLifecycle()
@@ -55,6 +63,7 @@ fun FeedTab(vm: FeedViewModel = viewModel { FeedViewModel(createSavedStateHandle
             listState = listState,
             savedIds = vm.savedIds.collectAsStateWithLifecycle().value,
             history = vm.history.collectAsStateWithLifecycle().value,
+            filter = vm.threadFilter.collectAsStateWithLifecycle().value,
             onToggleSave = vm::toggleSave,
             onOpened = vm::markOpened,
             header = { KindButtons(kind, vm::select) },
@@ -82,6 +91,7 @@ fun ThreadFeed(
     list: PagedList<ThreadSummary>,
     savedIds: Set<String>,
     history: Map<String, HistoryEntity>,
+    filter: ThreadFilter,
     onToggleSave: (ThreadSummary) -> Unit,
     onOpened: (ThreadSummary) -> Unit,
     listState: LazyListState = rememberLazyListState(),
@@ -91,7 +101,9 @@ fun ThreadFeed(
 ) {
     val navigator = LocalNavigator.current
     val state by list.state.collectAsStateWithLifecycle()
-    InfiniteScrollEffect(listState) { list.loadMore() }
+    val shown = remember(state.items, filter) { filter.apply(state.items) }
+    val pausedByFilter = shown.hiddenTail >= MAX_HIDDEN_TAIL
+    InfiniteScrollEffect(listState) { if (!pausedByFilter) list.loadMore() }
 
     RefreshBox(
         isRefreshing = state.isRefreshing && state.items.isNotEmpty(),
@@ -120,7 +132,7 @@ fun ThreadFeed(
                     )
                 }
             }
-            items(state.items, key = { it.id }, contentType = { "thread" }) { thread ->
+            items(shown.threads, key = { it.id }, contentType = { "thread" }) { thread ->
                 val h = history[thread.id]
                 val readState = remember(thread, h) { readStateOf(thread, h) }
                 ThreadCard(
@@ -139,11 +151,29 @@ fun ThreadFeed(
                     modifier = Modifier.padding(horizontal = ScreenMargin),
                 )
             }
+            if (shown.hiddenCount > 0) {
+                item(key = "filtered", contentType = "filtered") {
+                    Text(
+                        "Đã ẩn ${shown.hiddenCount} chủ đề theo bộ lọc của bạn",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                }
+            }
             if (state.items.isNotEmpty()) {
                 when {
                     state.isLoading -> item(contentType = "loading") { FooterLoading() }
                     state.error != null -> item {
                         ErrorView(state.error!!, onRetry = list::retry, compact = true)
+                    }
+                    pausedByFilter && state.canLoadMore -> item(contentType = "more") {
+                        OutlinedButton(
+                            shapes = ButtonDefaults.shapes(),
+                            onClick = list::loadMore,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = ScreenMargin),
+                        ) { Text("Tải thêm") }
                     }
                 }
             }

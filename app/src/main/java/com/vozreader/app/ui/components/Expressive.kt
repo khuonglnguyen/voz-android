@@ -67,6 +67,9 @@ fun GroupItem(
     count: Int,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onLongClick: (() -> Unit)? = null,
+    /** TalkBack đọc nhãn này cho thao tác nhấn giữ. */
+    onLongClickLabel: String? = null,
     leading: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
     supporting: (@Composable () -> Unit)? = null,
@@ -79,6 +82,8 @@ fun GroupItem(
         leadingContent = leading,
         trailingContent = trailing,
         supportingContent = supporting,
+        onLongClick = onLongClick,
+        onLongClickLabel = onLongClickLabel,
         verticalAlignment = Alignment.CenterVertically,
         colors = groupColors(),
         content = content,

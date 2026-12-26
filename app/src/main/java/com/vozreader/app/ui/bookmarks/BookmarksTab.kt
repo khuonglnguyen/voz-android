@@ -19,6 +19,7 @@ import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -37,6 +38,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -55,6 +57,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.vozreader.app.VozApp
+import com.vozreader.app.data.filter.LocalQuery
 import com.vozreader.app.data.local.BookmarkEntity
 import com.vozreader.app.data.local.HistoryEntity
 import com.vozreader.app.ui.LocalNavigator
@@ -65,20 +68,38 @@ import com.vozreader.app.ui.components.GroupItem
 import com.vozreader.app.ui.components.ScreenMargin
 import com.vozreader.app.ui.components.ScrollFab
 import com.vozreader.app.ui.components.ScrollToTopEffect
+import com.vozreader.app.ui.components.SearchField
 import com.vozreader.app.ui.components.groupShape
 import com.vozreader.app.ui.thread.ReadAnchor
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+/** Danh sách [all] và phần khớp với ô tìm ([shown]). */
+data class Searched<T>(val all: List<T>, val shown: List<T>, val filtering: Boolean)
+
 class BookmarksViewModel : ViewModel() {
     private val repo = VozApp.instance.repository
-    val items = repo.bookmarks().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
-    val history = repo.history().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    private val query = MutableStateFlow("")
+    val items = repo.bookmarks().searched { q, b -> q.matches(b.title, b.forumName, b.authorName) }
+    val history = repo.history().searched { q, h -> q.matches(h.title, h.forumName, h.authorName) }
+
+    fun search(text: String) { query.value = text }
+
+    private fun <T> Flow<List<T>>.searched(matches: (LocalQuery, T) -> Boolean) =
+        combine(query) { list, text ->
+            val q = LocalQuery(text)
+            Searched(list, if (q.isEmpty) list else list.filter { matches(q, it) }, !q.isEmpty)
+        }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     fun remove(b: BookmarkEntity) = viewModelScope.launch { repo.removeBookmark(b.threadId) }
     /** Hoàn tác: ghi lại nguyên bản ghi cũ nên giữ đúng vị trí trong danh sách và chỗ đọc dở. */
@@ -96,6 +117,16 @@ fun BookmarksTab(vm: BookmarksViewModel = viewModel()) {
     val saved by vm.items.collectAsStateWithLifecycle()
     val history by vm.history.collectAsStateWithLifecycle()
     var section by rememberSaveable { mutableIntStateOf(Section.SAVED.ordinal) }
+    var query by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(query) { vm.search(query) }
+    val searchField: @Composable () -> Unit = {
+        SearchField(
+            value = query,
+            onValueChange = { query = it },
+            placeholder = if (section == Section.SAVED.ordinal) "Tìm trong thread đã lưu" else "Tìm trong lịch sử",
+            modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+        )
+    }
     val sectionStates = rememberSaveableStateHolder()
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -123,7 +154,7 @@ fun BookmarksTab(vm: BookmarksViewModel = viewModel()) {
             sectionStates.SaveableStateProvider(section) {
                 when (Section.entries[section]) {
                     Section.SAVED -> saved?.let { list ->
-                        SavedList(list) { b ->
+                        SavedList(list, searchField) { b ->
                             vm.remove(b)
                             undoable("Đã bỏ lưu thread") { vm.restore(b) }
                         }
@@ -131,12 +162,13 @@ fun BookmarksTab(vm: BookmarksViewModel = viewModel()) {
                     Section.HISTORY -> history?.let { list ->
                         HistoryList(
                             list,
+                            searchField,
                             onRemove = { h ->
                                 vm.removeHistory(h)
                                 undoable("Đã xoá khỏi lịch sử") { vm.restoreHistory(listOf(h)) }
                             },
                             onClear = {
-                                val snapshot = list
+                                val snapshot = list.all
                                 vm.clearHistory()
                                 undoable("Đã xoá toàn bộ lịch sử") { vm.restoreHistory(snapshot) }
                             },
@@ -150,12 +182,17 @@ fun BookmarksTab(vm: BookmarksViewModel = viewModel()) {
 }
 
 @Composable
-private fun SavedList(list: List<BookmarkEntity>, onRemove: (BookmarkEntity) -> Unit) {
+private fun SavedList(
+    result: Searched<BookmarkEntity>,
+    searchField: @Composable () -> Unit,
+    onRemove: (BookmarkEntity) -> Unit,
+) {
+    val list = result.shown
     val navigator = LocalNavigator.current
     val listState = rememberLazyListState()
     ScrollToTopEffect(listState)
 
-    if (list.isEmpty()) {
+    if (result.all.isEmpty()) {
         EmptyState(
             Icons.Outlined.BookmarkBorder,
             "Chưa lưu thread nào",
@@ -172,7 +209,10 @@ private fun SavedList(list: List<BookmarkEntity>, onRemove: (BookmarkEntity) -> 
             verticalArrangement = Arrangement.spacedBy(GroupGap),
             modifier = Modifier.fillMaxSize(),
         ) {
-            item(key = "hint", contentType = "hint") { SwipeHint() }
+            item(key = "search", contentType = "search") { searchField() }
+            item(key = "hint", contentType = "hint") {
+                if (result.filtering) MatchCount(list.size) else SwipeHint()
+            }
             itemsIndexed(list, key = { _, it -> it.threadId }) { i, b ->
                 SwipeToDelete(groupShape(i, list.size), onDelete = { onRemove(b) }, modifier = Modifier.animateItem()) {
                     ThreadRow(
@@ -201,15 +241,17 @@ private fun SavedList(list: List<BookmarkEntity>, onRemove: (BookmarkEntity) -> 
 
 @Composable
 private fun HistoryList(
-    list: List<HistoryEntity>,
+    result: Searched<HistoryEntity>,
+    searchField: @Composable () -> Unit,
     onRemove: (HistoryEntity) -> Unit,
     onClear: () -> Unit,
 ) {
+    val list = result.shown
     val navigator = LocalNavigator.current
     val listState = rememberLazyListState()
     ScrollToTopEffect(listState)
 
-    if (list.isEmpty()) {
+    if (result.all.isEmpty()) {
         EmptyState(
             Icons.Outlined.History,
             "Chưa có lịch sử đọc",
@@ -225,8 +267,10 @@ private fun HistoryList(
             verticalArrangement = Arrangement.spacedBy(GroupGap),
             modifier = Modifier.fillMaxSize(),
         ) {
+            item(key = "search", contentType = "search") { searchField() }
             item(key = "header", contentType = "hint") {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                // Đang tìm thì giấu nút xoá, kẻo tưởng chỉ xoá các kết quả đang hiện.
+                if (result.filtering) MatchCount(list.size) else Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f)) { SwipeHint() }
                     TextButton(shapes = ButtonDefaults.shapes(), onClick = onClear, modifier = Modifier.padding(end = 4.dp)) { Text("Xoá tất cả") }
                 }
@@ -258,9 +302,15 @@ private fun HistoryList(
 }
 
 @Composable
-private fun SwipeHint() {
+private fun SwipeHint() = HintText("Vuốt sang ngang để xoá")
+
+@Composable
+private fun MatchCount(count: Int) = HintText(if (count == 0) "Không tìm thấy thread nào" else "$count kết quả")
+
+@Composable
+private fun HintText(text: String) {
     Text(
-        "Vuốt sang ngang để xoá",
+        text,
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),

@@ -18,6 +18,7 @@ import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.CleaningServices
+import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Icon
@@ -90,6 +91,8 @@ fun MenuTab() {
     val dataSaver by settings.dataSaver.flow.collectAsStateWithLifecycle()
     val repo = VozApp.instance.repository
     val hiddenUsers by remember(repo) { repo.hiddenUsers() }.collectAsStateWithLifecycle(emptyList())
+    val blockedWords by remember(repo) { repo.blockedWords() }.collectAsStateWithLifecycle(emptyList())
+    var showWords by rememberSaveable { mutableStateOf(false) }
     var showHidden by rememberSaveable { mutableStateOf(false) }
     val updater = VozApp.instance.updater
     val updateState by updater.state.collectAsStateWithLifecycle()
@@ -175,7 +178,7 @@ fun MenuTab() {
         GroupLabel("Khi đọc")
         // Vuốt chuyển trang chỉ có ở chế độ phân trang; cuộn liên tục thì vuốt ngang không làm gì.
         val paged = pagingMode == PagingMode.PAGES
-        val count = if (paged) 5 else 4
+        val count = if (paged) 4 else 3
         Group {
             Panel(0, count) {
                 Text("Kiểu đọc thread", style = MaterialTheme.typography.bodyLarge)
@@ -202,17 +205,27 @@ fun MenuTab() {
                     swipePages,
                 ) { settings.swipePages.set(it) }
             }
-            SwitchRow(count - 3, count, "Giữ màn hình sáng khi đọc", null, keepScreenOn) {
+            SwitchRow(count - 2, count, "Giữ màn hình sáng khi đọc", null, keepScreenOn) {
                 settings.keepScreenOn.set(it)
             }
             SwitchRow(
-                count - 2, count,
+                count - 1, count,
                 "Tiết kiệm dữ liệu",
                 "Khi dùng 4G/5G: ảnh trong bài chỉ tải khi chạm, bảng tin không tải ảnh xem trước",
                 dataSaver,
             ) { settings.dataSaver.set(it) }
+        }
+
+        GroupLabel("Bộ lọc")
+        Group {
             GroupItem(
-                count - 1, count,
+                0, 2,
+                onClick = { showWords = true },
+                leading = { Icon(Icons.Outlined.FilterList, null) },
+                supporting = { Text(if (blockedWords.isEmpty()) "Chưa chặn từ nào" else "${blockedWords.size} từ khoá") },
+            ) { Text("Từ khoá đã chặn") }
+            GroupItem(
+                1, 2,
                 onClick = { showHidden = true },
                 leading = { Icon(Icons.Outlined.VisibilityOff, null) },
                 supporting = { Text(if (hiddenUsers.isEmpty()) "Chưa ẩn ai" else "${hiddenUsers.size} người") },
@@ -263,6 +276,14 @@ fun MenuTab() {
         )
     }
 
+    if (showWords) {
+        BlockedWordsDialog(
+            blockedWords,
+            onAdd = repo::blockWord,
+            onRemove = repo::unblockWord,
+            onDismiss = { showWords = false },
+        )
+    }
     if (showHidden) {
         HiddenUsersDialog(hiddenUsers, onUnhide = repo::unhideUser, onDismiss = { showHidden = false })
     }
