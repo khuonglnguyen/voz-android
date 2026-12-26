@@ -37,7 +37,7 @@ import com.vozreader.app.ui.VerificationBus
 
 /**
  * Mở trang bị Cloudflare chặn trong WebView để trình duyệt tự giải thử thách.
- * Cookie (cf_clearance) được lưu vào CookieManager, dùng chung với OkHttp.
+ * Trước khi mở thì chép cookie của OkHttp sang WebView, xong thì chép cookie (cf_clearance) ngược về.
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -49,7 +49,8 @@ fun VerifyScreen(url: String) {
     fun finish() {
         if (done) return
         done = true
-        CookieManager.getInstance().flush()
+        // Phải có cookie mới trước khi các màn đang lỗi tự tải lại.
+        VozClient.copyCookiesFromWebView()
         VerificationBus.notifyPassed()
         navigator.back()
     }
@@ -96,13 +97,18 @@ fun VerifyScreen(url: String) {
                                 }
                             }
                         }
+                        VozClient.copyCookiesToWebView()
                         loadUrl(url)
                         webView = this
                     }
                 },
             )
             DisposableEffect(Unit) {
-                onDispose { webView?.destroy() }
+                onDispose {
+                    // Đóng sớm bằng tay thì có thể đã qua thử thách rồi, cookie vẫn dùng được.
+                    if (!done) VozClient.copyCookiesFromWebView()
+                    webView?.destroy()
+                }
             }
             if (loading) {
                 Text(

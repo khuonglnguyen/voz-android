@@ -1,14 +1,19 @@
 package com.vozreader.app.data.net
 
 import android.content.Context
+import android.os.Build
+import android.util.AtomicFile
 import android.webkit.CookieManager
 import android.webkit.WebSettings
+import android.webkit.WebView
+import androidx.core.content.edit
+import androidx.core.util.writeText
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.Cache
-import okhttp3.Cookie
-import okhttp3.CookieJar
-import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -27,42 +32,20 @@ class CloudflareChallengeException(val url: String) :
 /** Lỗi do XenForo trả về (vd: "Bạn phải đăng nhập..."). */
 class VozException(message: String) : IOException(message)
 
-/**
- * Cookie dùng chung với WebView, để cookie `cf_clearance` lấy được trong WebView
- * cũng có hiệu lực cho các request OkHttp (và ngược lại).
- */
-private class WebViewCookieJar : CookieJar {
-    private val manager: CookieManager by lazy { CookieManager.getInstance() }
-
-    override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
-        val target = url.toString()
-        cookies.forEach { manager.setCookie(target, it.toString()) }
-        manager.flush()
-    }
-
-    override fun loadForRequest(url: HttpUrl): List<Cookie> {
-        val raw = manager.getCookie(url.toString()) ?: return emptyList()
-        return raw.split(';').mapNotNull { Cookie.parse(url, it.trim()) }
-    }
-}
-
 object VozClient {
     lateinit var userAgent: String
         private set
     lateinit var http: OkHttpClient
         private set
 
+    private lateinit var cookies: CookieStore
+
     fun init(context: Context) {
-        // Cookie Cloudflare gắn với User-Agent, nên OkHttp và WebView phải dùng cùng một UA.
-        userAgent = runCatching { WebSettings.getDefaultUserAgent(context) }
-            .getOrDefault(
-                "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 " +
-                    "(KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36",
-            )
-            .replace("; wv", "")
+        userAgent = loadUserAgent(context)
+        cookies = openCookies(context)
 
         http = OkHttpClient.Builder()
-            .cookieJar(WebViewCookieJar())
+            .cookieJar(cookies)
             .cache(Cache(File(context.cacheDir, "http"), 100L * 1024 * 1024))
             .connectTimeout(20, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
@@ -74,6 +57,57 @@ object VozClient {
                 chain.proceed(req)
             }
             .build()
+    }
+
+    /**
+     * User-Agent của WebView: cookie Cloudflare gắn với User-Agent, nên OkHttp và WebView phải dùng cùng một UA.
+     * Hỏi WebView thì phải nạp cả Chromium, nên nhớ lại và chỉ hỏi lần nữa khi WebView hoặc Android đổi bản.
+     */
+    private fun loadUserAgent(context: Context): String {
+        val prefs = context.getSharedPreferences("user_agent", Context.MODE_PRIVATE)
+        val source = runCatching { WebView.getCurrentWebViewPackage() }.getOrNull()
+            ?.let { "${it.packageName}/${it.longVersionCode}/${Build.FINGERPRINT}" }
+        if (source != null && prefs.getString("source", null) == source) {
+            prefs.getString("value", null)?.let { return it }
+        }
+        val ua = runCatching { WebSettings.getDefaultUserAgent(context) }.getOrNull()?.replace("; wv", "")
+            ?: return "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 " +
+                "(KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36"
+        if (source != null) prefs.edit { putString("source", source).putString("value", ua) }
+        return ua
+    }
+
+    /** File nằm trong thư mục không sao lưu: cookie Cloudflare mang sang máy khác cũng không dùng được. */
+    private fun openCookies(context: Context): CookieStore {
+        val file = AtomicFile(File(context.noBackupFilesDir, "cookies"))
+        // Một luồng ghi duy nhất, để lần ghi sau không bị lần ghi trước đè lên.
+        val writer = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
+        return CookieStore(
+            load = { runCatching { file.readFully().decodeToString().lines() }.getOrNull() },
+            save = { lines ->
+                writer.launch { runCatching { file.writeText(lines.joinToString("\n")) } }
+            },
+            legacy = { runCatching { CookieManager.getInstance().getCookie(VOZ_BASE) }.getOrNull() },
+        )
+    }
+
+    /** Gọi trước khi mở WebView xác minh: đưa cookie đang có sang WebView. */
+    fun copyCookiesToWebView() {
+        val manager = CookieManager.getInstance()
+        cookies.forBrowser().forEach { manager.setCookie(VOZ_BASE, it) }
+    }
+
+    /** Gọi khi xác minh xong: lấy cookie (cf_clearance) từ WebView về cho OkHttp. */
+    fun copyCookiesFromWebView() {
+        val manager = CookieManager.getInstance()
+        manager.flush()
+        cookies.importFromBrowser(manager.getCookie(VOZ_BASE))
+    }
+
+    /** Xoá cookie ở cả OkHttp lẫn WebView. */
+    fun clearCookies() {
+        cookies.clear()
+        CookieManager.getInstance().removeAllCookies(null)
     }
 
     fun absolute(url: String): String = when {

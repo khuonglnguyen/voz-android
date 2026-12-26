@@ -16,7 +16,7 @@
 - **Ẩn người dùng**: bài của người bị ẩn thu lại thành một dòng, chạm để xem. Quản lý trong Menu > Người dùng đã ẩn.
 - **Nhấn giữ bài viết**: sao chép nội dung, chọn một phần văn bản, sao chép/chia sẻ link bài, ẩn người viết, xem trang cá nhân.
 - Thanh tiêu đề và thanh chuyển trang nổi tự ẩn khi cuộn, nút nổi lên đầu / xuống cuối, khung xương (skeleton) khi đang tải.
-- **Tìm kiếm**: voz bật Cloudflare cho trang tìm kiếm, app mở WebView để xác minh một lần, sau đó dùng chung cookie. Nếu voz không cho khách tìm, có nút "Tìm bằng Google".
+- **Tìm kiếm**: voz bật Cloudflare cho trang tìm kiếm, app mở WebView để xác minh một lần, sau đó chép cookie về cho phần tải trang. Nếu voz không cho khách tìm, có nút "Tìm bằng Google".
 - **Màu theo hình nền** (Material You), theo hệ thống / sáng / tối / Sepia, nền đen AMOLED, chỉnh cỡ chữ, xoá bộ nhớ đệm.
 - Mở link `voz.vn/t/...` từ app khác bằng Voz Reader.
 
@@ -42,7 +42,8 @@ VOZ_FIXTURES=/đường/dẫn/thư-mục ./gradlew testDebugUnitTest
 ```
 app/src/main/java/com/vozreader/app/
 ├── data/
-│   ├── net/VozClient.kt        OkHttp + cookie dùng chung WebView, phát hiện Cloudflare
+│   ├── net/VozClient.kt        OkHttp + User-Agent của WebView, phát hiện Cloudflare
+│   ├── net/CookieStore.kt      Kho cookie của OkHttp, chép qua lại với WebView lúc xác minh
 │   ├── parser/VozParser.kt     HTML → box, thread, bài viết, kết quả tìm kiếm
 │   ├── parser/ContentParser.kt nội dung bài (bbWrapper) → các block để vẽ bằng Compose
 │   ├── repo/VozRepository.kt   URL và phân trang

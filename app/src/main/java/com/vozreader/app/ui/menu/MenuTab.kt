@@ -1,6 +1,5 @@
 package com.vozreader.app.ui.menu
 
-import android.webkit.CookieManager
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -242,7 +241,7 @@ fun MenuTab() {
                             VozClient.http.cache?.evictAll()
                             VozApp.instance.repository.clearThreadPages()
                         }
-                        CookieManager.getInstance().removeAllCookies(null)
+                        VozClient.clearCookies()
                         Toast.makeText(context, "Đã xoá bộ nhớ đệm và cookie", Toast.LENGTH_SHORT).show()
                     }
                 },
