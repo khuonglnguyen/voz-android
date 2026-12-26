@@ -27,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.vozreader.app.data.model.Post
 import com.vozreader.app.ui.LocalNavigator
 import com.vozreader.app.ui.components.Avatar
 import com.vozreader.app.ui.components.ErrorView
@@ -75,26 +76,7 @@ fun QuoteSheet(
                 is QuoteState.Loaded -> {
                     val post = state.post
                     val images = remember(post) { collectImages(post.blocks) }
-                    Row(
-                        Modifier.padding(horizontal = margin, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Avatar(post.authorAvatar, post.authorName, 36.dp)
-                        Spacer(Modifier.width(10.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                post.authorName,
-                                style = MaterialTheme.typography.titleSmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                listOfNotNull(post.number, post.time).joinToString(" · "),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
+                    SheetAuthor(post, Modifier.padding(horizontal = margin, vertical = 4.dp))
                     HorizontalDivider(
                         Modifier.padding(vertical = 8.dp),
                         color = MaterialTheme.colorScheme.outlineVariant,
@@ -121,6 +103,28 @@ fun QuoteSheet(
                 TextButton(shapes = ButtonDefaults.shapes(), onClick = onDismiss) { Text("Đóng") }
                 TextButton(shapes = ButtonDefaults.shapes(), onClick = { onGoToPost(state.postId) }) { Text("Đi tới bài này") }
             }
+        }
+    }
+}
+
+/** Avatar, tên, số thứ tự và thời gian của một bài hiện trong bottom sheet. */
+@Composable
+internal fun SheetAuthor(post: Post, modifier: Modifier = Modifier) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        Avatar(post.authorAvatar, post.authorName, 36.dp)
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                post.authorName,
+                style = MaterialTheme.typography.titleSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                listOfNotNull(post.number, post.time).joinToString(" · "),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

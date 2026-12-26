@@ -3,6 +3,8 @@ package com.vozreader.app.data.repo
 import android.os.SystemClock
 import com.vozreader.app.data.local.BookmarkDao
 import com.vozreader.app.data.local.BookmarkEntity
+import com.vozreader.app.data.local.HiddenUserDao
+import com.vozreader.app.data.local.HiddenUserEntity
 import com.vozreader.app.data.local.HistoryDao
 import com.vozreader.app.data.local.HistoryEntity
 import com.vozreader.app.data.local.exactCount
@@ -40,6 +42,7 @@ data class ReadPosition(val page: Int, val key: String?, val offset: Int) {
 class VozRepository(
     private val bookmarkDao: BookmarkDao,
     private val historyDao: HistoryDao,
+    private val hiddenUserDao: HiddenUserDao,
 ) {
     private val threadPages = ThreadPageCache(SystemClock::elapsedRealtime)
 
@@ -99,12 +102,39 @@ class VozRepository(
     suspend fun saveBookmark(item: BookmarkEntity) = bookmarkDao.upsert(item)
     suspend fun removeBookmark(threadId: String) = bookmarkDao.delete(threadId)
 
+    // ---------- Người dùng bị ẩn ----------
+
+    fun hiddenUsers() = hiddenUserDao.observeNames()
+    fun hideUser(name: String) = write { hiddenUserDao.upsert(HiddenUserEntity(name, System.currentTimeMillis())) }
+    fun unhideUser(name: String) = write { hiddenUserDao.delete(name) }
+
     // ---------- Lịch sử đọc ----------
 
     fun history() = historyDao.observeAll()
-    fun removeHistory(threadId: String) = write { historyDao.delete(threadId) }
+    fun removeHistory(threadId: String) = write {
+        seenBeforeOpen.remove(threadId)
+        historyDao.delete(threadId)
+    }
     fun restoreHistory(items: List<HistoryEntity>) = write { historyDao.upsertAll(items) }
-    fun clearHistory() = write { historyDao.clear() }
+    fun clearHistory() = write {
+        seenBeforeOpen.clear()
+        historyDao.clear()
+    }
+
+    /**
+     * Số trả lời đã biết trước lần mở này của từng thread (null: chưa đọc bao giờ), vì [markOpened] ghi đè
+     * số cũ ngay lúc bấm. Chỉ đọc/ghi trong [writeLock]; màn thread lấy ra bằng [takeSeenReplies].
+     */
+    private val seenBeforeOpen = HashMap<String, Int?>()
+
+    /**
+     * Số trả lời đã biết từ lần đọc trước, để đặt vạch "Bài mới từ đây". Phải gọi trước [recordVisit].
+     * Null nếu chưa đọc thread này hoặc không biết chính xác.
+     */
+    suspend fun takeSeenReplies(threadId: String): Int? = writeLock.withLock {
+        if (threadId in seenBeforeOpen) seenBeforeOpen.remove(threadId)
+        else historyDao.get(threadId)?.knownReplies
+    }
 
     /**
      * Bấm mở thread từ danh sách: ghi nhận số trả lời đang thấy, để khi quay lại danh sách
@@ -121,6 +151,8 @@ class VozRepository(
         val now = System.currentTimeMillis()
         val pages = t.lastPage ?: 1
         val old = historyDao.get(t.id)
+        // Lần mở trước tải lỗi thì số cũ còn nằm đây và mới là số đúng, đừng ghi đè.
+        if (t.id !in seenBeforeOpen) seenBeforeOpen[t.id] = old?.knownReplies
         historyDao.upsert(
             old?.copy(
                 title = t.title,

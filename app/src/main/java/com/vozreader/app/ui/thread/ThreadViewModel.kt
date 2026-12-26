@@ -11,15 +11,20 @@ import com.vozreader.app.data.net.CloudflareChallengeException
 import com.vozreader.app.data.net.VozException
 import com.vozreader.app.ui.VerificationBus
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -41,6 +46,8 @@ data class ThreadUiState(
     val anchor: ReadAnchor? = null,
     /** Post được nhắc trong link mở thread (#post-123, /goto/post), để cuộn tới và tô nền. */
     val targetPostId: String? = null,
+    /** Số trả lời đã biết từ lần đọc trước, để đặt vạch "Bài mới từ đây". */
+    val seenReplies: Int? = null,
 ) {
     /** Trang đầu tiên đang hiện; tiêu đề, URL, chuyên mục... của thread lấy từ đây. */
     val first: ThreadPage? get() = pages.firstOrNull()
@@ -48,6 +55,17 @@ data class ThreadUiState(
     /** Tổng số trang mới nhất (thread có thể dài thêm trong lúc đọc). */
     val totalPages: Int get() = pages.maxOfOrNull { it.totalPages } ?: 1
 }
+
+/**
+ * Mọi thứ màn thread cần để vẽ. [content] luôn được dựng từ đúng [state] đi kèm, nên UI không bao giờ thấy
+ * trang mới đi với các dòng cũ. Không phải data class: so nội dung cả danh sách thì tốn.
+ */
+class ThreadView(
+    val state: ThreadUiState = ThreadUiState(),
+    val filter: PostFilter? = null,
+    val hiddenUsers: Set<String> = emptySet(),
+    val content: ThreadContent = ThreadContent(),
+)
 
 /** Chỉ hiện bài của chủ thớt, hoặc của một người. Lọc trên các bài của trang đang xem. */
 sealed interface PostFilter {
@@ -79,6 +97,7 @@ private const val READ_URL = "read_url"
 private const val READ_PAGE = "read_page"
 private const val READ_KEY = "read_key"
 private const val READ_OFFSET = "read_offset"
+private const val SEEN_REPLIES = "seen_replies"
 
 private val THREAD_ID = Regex("""/t/[^/]*\.(\d+)""")
 
@@ -95,7 +114,6 @@ class ThreadViewModel(
     private val repo = VozApp.instance.repository
 
     private val _state = MutableStateFlow(ThreadUiState())
-    val state: StateFlow<ThreadUiState> = _state.asStateFlow()
 
     /** URL thread đã lưu lại trước khi app bị kill; null nếu là mở mới. */
     private val restoredUrl: String? = savedState[READ_URL]
@@ -107,12 +125,27 @@ class ThreadViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
     private val _filter = MutableStateFlow<PostFilter?>(null)
-    val filter: StateFlow<PostFilter?> = _filter.asStateFlow()
+    /** Bài của người bị ẩn mà người dùng đã chạm để xem. */
+    private val revealed = MutableStateFlow<Set<String>>(emptySet())
+
+    private val contentBuilder = ThreadContentBuilder()
+
+    /** Các dòng được dựng ở luồng nền, để nối thêm trang vào thread dài không làm khựng lúc đang cuộn. */
+    val view: StateFlow<ThreadView> = combine(
+        _state, _filter, repo.hiddenUsers().map { it.toSet() }.distinctUntilChanged(), revealed,
+    ) { state, filter, hidden, revealed ->
+        val options = RowOptions(filter, hidden, revealed, state.seenReplies)
+        ThreadView(state, filter, hidden, contentBuilder.build(state.pages, options))
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, ThreadView())
 
     private val _quote = MutableStateFlow<QuoteState?>(null)
     val quote: StateFlow<QuoteState?> = _quote.asStateFlow()
     private val quoteCache = HashMap<String, Post>()
     private var quoteJob: Job? = null
+
+    /** Bài đang mở danh sách trả lời. */
+    private val _repliesOf = MutableStateFlow<Post?>(null)
+    val repliesOf: StateFlow<Post?> = _repliesOf.asStateFlow()
 
     private var job: Job? = null
     private var appendJob: Job? = null
@@ -174,7 +207,12 @@ class ThreadViewModel(
                             st.copy(loading = false, pages = st.pages.map { if (it.page == p.page) p else it })
                         } else {
                             // voz trả về trang khác (trang đã bị xoá bớt...): hiện lại từ trang đó.
-                            ThreadUiState(pages = listOf(p), loading = false, loadId = st.loadId + 1)
+                            ThreadUiState(
+                                pages = listOf(p),
+                                loading = false,
+                                loadId = st.loadId + 1,
+                                seenReplies = st.seenReplies,
+                            )
                         }
                     }
                     repo.recordVisit(p)
@@ -239,6 +277,7 @@ class ThreadViewModel(
             val url = _state.value.first?.url ?: restoredUrl ?: initialUrl
             fetch(url, page)
                 .onSuccess { p ->
+                    val seen = seenReplies(p)
                     _state.update {
                         ThreadUiState(
                             pages = listOf(p),
@@ -246,6 +285,7 @@ class ThreadViewModel(
                             loadId = it.loadId + 1,
                             anchor = anchor,
                             targetPostId = p.targetPostId,
+                            seenReplies = seen,
                         )
                     }
                     lastRequest = p.page
@@ -255,6 +295,16 @@ class ThreadViewModel(
                 }
                 .onFailure { e -> _state.update { it.copy(loading = false, error = e) } }
         }
+    }
+
+    /**
+     * Số trả lời đã biết từ lần đọc trước. Chỉ tra một lần cho mỗi lần mở thread, ngay trước khi recordVisit
+     * ghi số mới; giữ trong [savedState] để app bị kill rồi mở lại thì vạch bài mới vẫn ở chỗ cũ.
+     */
+    private suspend fun seenReplies(p: ThreadPage): Int? {
+        val id = p.threadId ?: return null
+        if (SEEN_REPLIES !in savedState) savedState[SEEN_REPLIES] = repo.takeSeenReplies(id)
+        return savedState[SEEN_REPLIES]
     }
 
     /** Tải một trang; bị huỷ (do nhảy trang khác) thì huỷ luôn, không báo thành lỗi. */
@@ -268,6 +318,21 @@ class ThreadViewModel(
 
     fun setFilter(f: PostFilter?) {
         _filter.value = f
+    }
+
+    fun hideUser(name: String) = repo.hideUser(name)
+
+    fun unhideUser(name: String) = repo.unhideUser(name)
+
+    /** Xem một bài đang bị thu lại, không bỏ ẩn người viết. */
+    fun reveal(postId: String) = revealed.update { it + postId }
+
+    fun openReplies(post: Post) {
+        _repliesOf.value = post
+    }
+
+    fun closeReplies() {
+        _repliesOf.value = null
     }
 
     /** Mở bài gốc của quote: có sẵn trong trang đang xem thì hiện luôn, không thì tải trang chứa nó. */

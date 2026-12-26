@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.CleaningServices
 import androidx.compose.material.icons.outlined.SystemUpdate
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
@@ -32,7 +33,11 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
@@ -84,6 +89,9 @@ fun MenuTab() {
     val swipePages by settings.swipePages.flow.collectAsStateWithLifecycle()
     val keepScreenOn by settings.keepScreenOn.flow.collectAsStateWithLifecycle()
     val dataSaver by settings.dataSaver.flow.collectAsStateWithLifecycle()
+    val repo = VozApp.instance.repository
+    val hiddenUsers by remember(repo) { repo.hiddenUsers() }.collectAsStateWithLifecycle(emptyList())
+    var showHidden by rememberSaveable { mutableStateOf(false) }
     val updater = VozApp.instance.updater
     val updateState by updater.state.collectAsStateWithLifecycle()
 
@@ -168,7 +176,7 @@ fun MenuTab() {
         GroupLabel("Khi đọc")
         // Vuốt chuyển trang chỉ có ở chế độ phân trang; cuộn liên tục thì vuốt ngang không làm gì.
         val paged = pagingMode == PagingMode.PAGES
-        val count = if (paged) 4 else 3
+        val count = if (paged) 5 else 4
         Group {
             Panel(0, count) {
                 Text("Kiểu đọc thread", style = MaterialTheme.typography.bodyLarge)
@@ -195,15 +203,21 @@ fun MenuTab() {
                     swipePages,
                 ) { settings.swipePages.set(it) }
             }
-            SwitchRow(count - 2, count, "Giữ màn hình sáng khi đọc", null, keepScreenOn) {
+            SwitchRow(count - 3, count, "Giữ màn hình sáng khi đọc", null, keepScreenOn) {
                 settings.keepScreenOn.set(it)
             }
             SwitchRow(
-                count - 1, count,
+                count - 2, count,
                 "Tiết kiệm dữ liệu",
                 "Khi dùng 4G/5G: ảnh trong bài chỉ tải khi chạm, bảng tin không tải ảnh xem trước",
                 dataSaver,
             ) { settings.dataSaver.set(it) }
+            GroupItem(
+                count - 1, count,
+                onClick = { showHidden = true },
+                leading = { Icon(Icons.Outlined.VisibilityOff, null) },
+                supporting = { Text(if (hiddenUsers.isEmpty()) "Chưa ẩn ai" else "${hiddenUsers.size} người") },
+            ) { Text("Người dùng đã ẩn") }
         }
 
         GroupLabel("Khác")
@@ -248,6 +262,10 @@ fun MenuTab() {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(16.dp),
         )
+    }
+
+    if (showHidden) {
+        HiddenUsersDialog(hiddenUsers, onUnhide = repo::unhideUser, onDismiss = { showHidden = false })
     }
 }
 

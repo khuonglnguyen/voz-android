@@ -19,6 +19,8 @@ import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.TextFields
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -94,6 +96,8 @@ fun PostActionsSheet(
     threadTitle: String,
     onSelectText: () -> Unit,
     onFilterAuthor: () -> Unit,
+    authorHidden: Boolean,
+    onToggleHidden: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val navigator = LocalNavigator.current
@@ -129,7 +133,7 @@ fun PostActionsSheet(
                     )
                 }
             }
-            val count = if (post.authorUrl != null) 6 else 5
+            val count = if (post.authorUrl != null) 7 else 6
             SheetItem(0, count, Icons.Outlined.ContentCopy, "Sao chép nội dung") {
                 closeThen { copy(post.blocks.plainText()) }
             }
@@ -141,8 +145,13 @@ fun PostActionsSheet(
             SheetItem(4, count, Icons.Outlined.FilterList, "Chỉ xem bài của ${post.authorName}") {
                 closeThen(onFilterAuthor)
             }
+            SheetItem(
+                5, count,
+                if (authorHidden) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
+                if (authorHidden) "Bỏ ẩn ${post.authorName}" else "Ẩn bài của ${post.authorName}",
+            ) { closeThen(onToggleHidden) }
             if (post.authorUrl != null) {
-                SheetItem(5, count, Icons.Outlined.Person, "Xem trang cá nhân của ${post.authorName}") {
+                SheetItem(6, count, Icons.Outlined.Person, "Xem trang cá nhân của ${post.authorName}") {
                     closeThen { navigator.openExternal(post.authorUrl) }
                 }
             }
