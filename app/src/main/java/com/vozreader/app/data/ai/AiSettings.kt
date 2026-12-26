@@ -22,13 +22,28 @@ enum class AiProvider(
     val label: String,
     val baseUrl: String,
     val defaultModel: String,
-    /** Trang tạo API key. */
-    val keyUrl: String,
+    /** Trang tạo API key; null là không cần key. */
+    val keyUrl: String?,
     /** Điều người dùng cần biết trước khi chọn: chi phí, giới hạn, dữ liệu. */
     val note: String,
     /** Số ký tự nội dung thread gửi đi tối đa. */
     val maxChars: Int = 300_000,
+    /** Model gọi thay một lần khi model đang chọn báo lỗi. */
+    val fallbackModel: String? = null,
 ) {
+    /** Mặc định cho người chưa có key. Kilo cho gọi model miễn phí không cần key và tính giới hạn theo IP của từng máy. */
+    KILO(
+        "Kilo (miễn phí)",
+        "https://api.kilo.ai/api/gateway",
+        "upstage/solar-mini-4-5-free",
+        null,
+        "Dùng được ngay, không cần API key. Có giới hạn lượt dùng, có lúc chậm hoặc quá tải. " +
+            "Nội dung gửi lên có thể bị lưu lại để cải thiện AI.",
+        // Model dự phòng thay đổi theo lúc, chừa chỗ cho model có ngữ cảnh ngắn.
+        maxChars = 150_000,
+        // Kilo tự chọn model miễn phí đang chạy được: chậm hơn, có lúc chen chữ lạ, nhưng không hỏng khi một model bị gỡ.
+        fallbackModel = "kilo-auto/free",
+    ),
     GEMINI(
         "Gemini",
         "https://generativelanguage.googleapis.com/v1beta/openai",
@@ -78,7 +93,7 @@ enum class SummaryLevel(
 
 @Immutable
 data class AiConfig(
-    val provider: AiProvider = AiProvider.GEMINI,
+    val provider: AiProvider = AiProvider.KILO,
     val level: SummaryLevel = SummaryLevel.NORMAL,
     val keys: Map<AiProvider, String> = emptyMap(),
     /** Chỉ có mục nào người dùng tự đổi model. */
@@ -115,11 +130,18 @@ class AiSettings(context: Context) {
     private fun read(): AiConfig = runCatching { aiConfigFromJson(file.readFully().decodeToString()) }.getOrNull() ?: AiConfig()
 }
 
-/** Bỏ khoảng trắng thừa, key trống và model trùng với mặc định (để bản sau đổi mặc định thì được đổi theo). */
-internal fun AiConfig.normalized() = copy(
-    keys = keys.mapValues { it.value.trim() }.filterValues { it.isNotEmpty() },
-    models = models.mapValues { it.value.trim() }.filter { (p, m) -> m.isNotEmpty() && m != p.defaultModel },
-)
+/**
+ * Bỏ khoảng trắng thừa, key trống và model trùng với mặc định (để bản sau đổi mặc định thì được đổi theo).
+ * Bên đang chọn cần key mà chưa có thì quay về bản miễn phí.
+ */
+internal fun AiConfig.normalized(): AiConfig {
+    val keys = keys.mapValues { it.value.trim() }.filterValues { it.isNotEmpty() }
+    return copy(
+        provider = provider.takeIf { it.keyUrl == null || it in keys } ?: AiProvider.KILO,
+        keys = keys,
+        models = models.mapValues { it.value.trim() }.filter { (p, m) -> m.isNotEmpty() && m != p.defaultModel },
+    )
+}
 
 internal fun AiConfig.toJson(): String {
     fun Map<AiProvider, String>.json() = JSONObject().also { o -> forEach { (p, v) -> o.put(p.name, v) } }
@@ -138,9 +160,9 @@ internal fun aiConfigFromJson(text: String): AiConfig {
         return AiProvider.entries.filter { o.has(it.name) }.associateWith { o.getString(it.name) }
     }
     return AiConfig(
-        provider = AiProvider.entries.firstOrNull { it.name == json.optString("provider") } ?: AiProvider.GEMINI,
+        provider = AiProvider.entries.firstOrNull { it.name == json.optString("provider") } ?: AiProvider.KILO,
         level = SummaryLevel.entries.firstOrNull { it.name == json.optString("level") } ?: SummaryLevel.NORMAL,
         keys = map("keys"),
         models = map("models"),
-    )
+    ).normalized()
 }

@@ -51,6 +51,7 @@ import androidx.compose.material3.AssistChip
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FloatingToolbarDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.HorizontalFloatingToolbar
@@ -171,14 +172,9 @@ fun ThreadScreen(url: String, initialPage: Int?, resumeAt: ReadAnchor? = null, r
     val summary by vm.summary.collectAsStateWithLifecycle()
     var showSummary by rememberSaveable { mutableStateOf(false) }
     var showAiSettings by rememberSaveable { mutableStateOf(false) }
-    val aiSettings = VozApp.instance.aiSettings
-    /** Mở bản tóm tắt; chưa có key thì hỏi key trước. */
     val openSummary: () -> Unit = {
-        if (aiSettings.value.key == null) showAiSettings = true
-        else {
-            if (vm.summary.value == null) vm.summarize()
-            showSummary = true
-        }
+        if (vm.summary.value == null) vm.summarize()
+        showSummary = true
     }
     val margin = LocalReadingStyle.current.margin
     val pages = state.pages
@@ -457,13 +453,6 @@ fun ThreadScreen(url: String, initialPage: Int?, resumeAt: ReadAnchor? = null, r
                                         onClick = { menuOpen = false; showPicker = true },
                                     )
                                 }
-                                if (page != null) {
-                                    DropdownMenuItem(
-                                        text = { Text("Tóm tắt bằng AI") },
-                                        leadingIcon = { Icon(Icons.Outlined.AutoAwesome, null) },
-                                        onClick = { menuOpen = false; openSummary() },
-                                    )
-                                }
                                 DropdownMenuItem(
                                     text = { Text("Tải lại") },
                                     leadingIcon = { Icon(Icons.Outlined.Refresh, null) },
@@ -519,7 +508,9 @@ fun ThreadScreen(url: String, initialPage: Int?, resumeAt: ReadAnchor? = null, r
         // dựng lại cả màn hình mỗi khung hình khi cuộn: lề trên đọc lúc đo, lề dưới qua derivedStateOf.
         val topPadding = remember(padding) { TopPadding(padding) }
         val navBottom by remember(padding) { derivedStateOf { padding.calculateBottomPadding() } }
-        val listBottom = if (showPageBar) with(density) { pageBarHeight.toDp() } else navBottom
+        // Không có thanh chuyển trang thì chừa chỗ cho nút tóm tắt, để nó không che phần cuối của bài cuối.
+        val listBottom = if (showPageBar) with(density) { pageBarHeight.toDp() } else navBottom + 80.dp
+        val barsShown by remember(scrollBehavior) { derivedStateOf { scrollBehavior.state.collapsedFraction < 0.5f } }
         Box(Modifier.padding(topPadding).fillMaxSize().then(swipeModifier)) {
             when {
                 page == null && state.loading -> ThreadSkeleton(Modifier.fillMaxSize())
@@ -655,12 +646,20 @@ fun ThreadScreen(url: String, initialPage: Int?, resumeAt: ReadAnchor? = null, r
                 horizontalAlignment = Alignment.End,
             ) {
                 if (page != null) {
-                    CompositionLocalProvider(LocalExpandTopBar provides expandBars) {
-                        ScrollFab(
-                            listState,
-                            Modifier.padding(end = 16.dp, bottom = if (showPageBar) 12.dp else navBottom + 16.dp),
-                            allowDown = true,
-                        )
+                    Column(
+                        Modifier
+                            .padding(end = 16.dp, bottom = if (showPageBar) 12.dp else navBottom + 16.dp)
+                            .offset {
+                                // Thanh chuyển trang trượt xuống hết thì nút vẫn phải nằm trên thanh điều hướng của máy.
+                                val nav = if (showPageBar) navBottom.toPx() else 0f
+                                IntOffset(0, -(nav * scrollBehavior.state.collapsedFraction).roundToInt())
+                            },
+                        horizontalAlignment = Alignment.End,
+                    ) {
+                        CompositionLocalProvider(LocalExpandTopBar provides expandBars) {
+                            ScrollFab(listState, Modifier.padding(bottom = 12.dp), allowDown = true)
+                        }
+                        SummaryFab(summary, expanded = barsShown, onClick = openSummary)
                     }
                 }
                 // Lề đặt ở Snackbar chứ không ở SnackbarHost, để lúc không có thông báo thì không chiếm chỗ.
@@ -743,6 +742,7 @@ fun ThreadScreen(url: String, initialPage: Int?, resumeAt: ReadAnchor? = null, r
         if (current == null) LaunchedEffect(Unit) { showSummary = false }
         else SummarySheet(
             state = current,
+            free = VozApp.instance.aiSettings.value.provider.keyUrl == null,
             textScale = textScale,
             onRetry = vm::summarize,
             onSettings = { showSummary = false; showAiSettings = true },
@@ -752,12 +752,10 @@ fun ThreadScreen(url: String, initialPage: Int?, resumeAt: ReadAnchor? = null, r
     if (showAiSettings) {
         AiSettingsDialog(
             onDismiss = { showAiSettings = false },
-            // Vừa nhập hoặc đổi key ngay trong thread thì tóm tắt luôn.
-            onSaved = { config ->
-                if (config.key != null) {
-                    vm.summarize()
-                    showSummary = true
-                }
+            // Vừa đổi cài đặt ngay trong thread thì tóm tắt lại luôn.
+            onSaved = {
+                vm.summarize()
+                showSummary = true
             },
         )
     }
@@ -1172,6 +1170,27 @@ private fun ReactionsRow(icons: List<String>, text: String, modifier: Modifier =
             overflow = TextOverflow.Ellipsis,
         )
     }
+}
+
+/** Nút nổi tóm tắt thread bằng AI. Đang cuộn xuống đọc thì thu lại còn icon cho đỡ che bài. */
+@Composable
+private fun SummaryFab(summary: SummaryState?, expanded: Boolean, onClick: () -> Unit) {
+    val label = when (summary) {
+        is SummaryState.Loading -> "Đang tóm tắt…"
+        is SummaryState.Loaded -> "Xem tóm tắt"
+        else -> "Tóm tắt"
+    }
+    ExtendedFloatingActionButton(
+        text = { Text(label) },
+        icon = {
+            if (summary is SummaryState.Loading) LoadingIndicator(Modifier.size(24.dp), color = LocalContentColor.current)
+            else Icon(Icons.Outlined.AutoAwesome, if (expanded) null else label)
+        },
+        onClick = onClick,
+        expanded = expanded,
+        containerColor = MaterialTheme.colorScheme.primary,
+        contentColor = MaterialTheme.colorScheme.onPrimary,
+    )
 }
 
 /** Thanh chuyển trang nổi ở đáy màn hình, trượt đi cùng thanh tiêu đề khi cuộn. */
