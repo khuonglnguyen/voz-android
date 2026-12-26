@@ -84,20 +84,6 @@ class AiTest {
     }
 
     @Test
-    fun chuaCoKeyThiDungBanMienPhi() {
-        assertEquals(AiProvider.KILO, AiConfig().provider)
-        // Chọn bên cần key mà để trống, hoặc file cũ lưu như vậy.
-        assertEquals(AiProvider.KILO, AiConfig(AiProvider.GEMINI, keys = mapOf(AiProvider.GEMINI to " ")).normalized().provider)
-        assertEquals(AiProvider.KILO, aiConfigFromJson("""{"provider":"GEMINI","keys":{}}""").provider)
-        // Đã có key thì giữ nguyên lựa chọn, và chọn bản miễn phí không làm mất key.
-        assertEquals(AiProvider.GROQ, aiConfigFromJson("""{"provider":"GROQ","keys":{"GROQ":"k"}}""").provider)
-        val free = AiConfig(AiProvider.KILO, keys = mapOf(AiProvider.GROQ to "k")).normalized()
-        assertEquals(AiProvider.KILO, free.provider)
-        assertEquals(mapOf(AiProvider.GROQ to "k"), free.keys)
-        assertEquals(null, free.key)
-    }
-
-    @Test
     fun thanYeuCau() {
         val b = JSONObject(chatBody(AiProvider.DEEPSEEK, "deepseek-flash", "s", "u \"x\""))
         assertEquals("disabled", b.getJSONObject("thinking").getString("type"))
@@ -147,12 +133,6 @@ class AiTest {
         assertTrue("hết hạn mức" in error(AiProvider.OPENROUTER, 200, """{"error":{"message":"x","code":429}}"""))
         assertTrue("không đủ tiền" in error(AiProvider.DEEPSEEK, 402, ""))
         assertTrue("quá tải" in error(AiProvider.GROQ, 503, "<html>"))
-        // Bản miễn phí: không nói về key hay tài khoản mà người dùng không có, luôn chỉ cách dùng key của mình.
-        val limited = error(AiProvider.KILO, 429, """{"error":{"code":"PROMOTION_MODEL_LIMIT_REACHED","message":"x"}}""")
-        assertTrue(limited, "hết lượt" in limited && "API key của bạn" in limited)
-        val busy = error(AiProvider.KILO, 503, """{"error":"No free models are currently available","message":"x"}""")
-        assertTrue(busy, "quá tải" in busy)
-        assertFalse("không đúng" in error(AiProvider.KILO, 401, ""))
     }
 
     @Test

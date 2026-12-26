@@ -37,17 +37,15 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.vozreader.app.VozApp
+import com.vozreader.app.data.ai.AiConfig
 import com.vozreader.app.data.ai.AiProvider
 import com.vozreader.app.data.ai.SummaryLevel
 import com.vozreader.app.ui.LocalNavigator
 import com.vozreader.app.ui.components.blurDialogProperties
 
-/**
- * Chọn bản miễn phí hoặc nhà cung cấp AI, nhập key và model, chọn mức độ tóm tắt.
- * Key của từng bên được giữ riêng nên đổi qua lại không phải nhập lại.
- */
+/** Chọn nhà cung cấp AI, nhập key và model, chọn mức độ tóm tắt. Key của từng bên được giữ riêng nên đổi qua lại không phải nhập lại. */
 @Composable
-fun AiSettingsDialog(onDismiss: () -> Unit, onSaved: () -> Unit = {}) {
+fun AiSettingsDialog(onDismiss: () -> Unit, onSaved: (AiConfig) -> Unit = {}) {
     val settings = VozApp.instance.aiSettings
     val navigator = LocalNavigator.current
     // Không dùng rememberSaveable: key đang gõ không nên nằm trong trạng thái do hệ thống giữ.
@@ -55,7 +53,6 @@ fun AiSettingsDialog(onDismiss: () -> Unit, onSaved: () -> Unit = {}) {
     var showKey by remember { mutableStateOf(false) }
     var pickModel by remember { mutableStateOf(false) }
     val provider = draft.provider
-    val keyUrl = provider.keyUrl
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -65,48 +62,45 @@ fun AiSettingsDialog(onDismiss: () -> Unit, onSaved: () -> Unit = {}) {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Choices(AiProvider.entries, provider, { it.label }) { draft = draft.copy(provider = it) }
                 Text(provider.note, Modifier.padding(top = 4.dp))
-                if (keyUrl != null) {
-                    OutlinedTextField(
-                        value = draft.keys[provider].orEmpty(),
-                        onValueChange = { draft = draft.copy(keys = draft.keys + (provider to it)) },
-                        label = { Text("API key") },
-                        supportingText = { Text("Để trống thì dùng bản miễn phí") },
-                        singleLine = true,
-                        visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
-                        trailingIcon = {
-                            IconButton(shapes = IconButtonDefaults.shapes(), onClick = { showKey = !showKey }) {
-                                Icon(
-                                    if (showKey) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
-                                    if (showKey) "Ẩn key" else "Hiện key",
-                                )
-                            }
-                        },
-                        keyboardOptions = KeyboardOptions(
-                            autoCorrectEnabled = false,
-                            keyboardType = KeyboardType.Password,
-                            imeAction = ImeAction.Next,
-                        ),
-                        modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-                    )
-                    TextButton(shapes = ButtonDefaults.shapes(), onClick = { navigator.openExternal(keyUrl) }) {
-                        Text("Lấy key ${provider.label}")
-                    }
-                    OutlinedTextField(
-                        value = draft.models[provider].orEmpty(),
-                        onValueChange = { draft = draft.copy(models = draft.models + (provider to it)) },
-                        label = { Text("Model") },
-                        placeholder = { Text(provider.defaultModel) },
-                        supportingText = { Text("Để trống thì dùng ${provider.defaultModel}") },
-                        singleLine = true,
-                        trailingIcon = {
-                            IconButton(shapes = IconButtonDefaults.shapes(), onClick = { pickModel = true }) {
-                                Icon(Icons.Filled.ArrowDropDown, "Chọn model")
-                            }
-                        },
-                        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Done),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                OutlinedTextField(
+                    value = draft.keys[provider].orEmpty(),
+                    onValueChange = { draft = draft.copy(keys = draft.keys + (provider to it)) },
+                    label = { Text("API key") },
+                    singleLine = true,
+                    visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
+                    trailingIcon = {
+                        IconButton(shapes = IconButtonDefaults.shapes(), onClick = { showKey = !showKey }) {
+                            Icon(
+                                if (showKey) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                if (showKey) "Ẩn key" else "Hiện key",
+                            )
+                        }
+                    },
+                    keyboardOptions = KeyboardOptions(
+                        autoCorrectEnabled = false,
+                        keyboardType = KeyboardType.Password,
+                        imeAction = ImeAction.Next,
+                    ),
+                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                )
+                TextButton(shapes = ButtonDefaults.shapes(), onClick = { navigator.openExternal(provider.keyUrl) }) {
+                    Text("Lấy key ${provider.label}")
                 }
+                OutlinedTextField(
+                    value = draft.models[provider].orEmpty(),
+                    onValueChange = { draft = draft.copy(models = draft.models + (provider to it)) },
+                    label = { Text("Model") },
+                    placeholder = { Text(provider.defaultModel) },
+                    supportingText = { Text("Để trống thì dùng ${provider.defaultModel}") },
+                    singleLine = true,
+                    trailingIcon = {
+                        IconButton(shapes = IconButtonDefaults.shapes(), onClick = { pickModel = true }) {
+                            Icon(Icons.Filled.ArrowDropDown, "Chọn model")
+                        }
+                    },
+                    keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Done),
+                    modifier = Modifier.fillMaxWidth(),
+                )
                 Text(
                     "Mức độ tóm tắt",
                     style = MaterialTheme.typography.titleSmall,
@@ -117,7 +111,7 @@ fun AiSettingsDialog(onDismiss: () -> Unit, onSaved: () -> Unit = {}) {
                 Text(draft.level.description, Modifier.padding(top = 4.dp))
                 Text(
                     "Khi bạn bấm tóm tắt, nội dung bài viết (không kèm tên người viết) được gửi thẳng tới " +
-                        "${provider.label}." + if (keyUrl != null) " Key chỉ lưu trên máy này." else "",
+                        "${provider.label}. Key chỉ lưu trên máy này.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 8.dp),
@@ -130,7 +124,7 @@ fun AiSettingsDialog(onDismiss: () -> Unit, onSaved: () -> Unit = {}) {
                 onClick = {
                     settings.save(draft)
                     onDismiss()
-                    onSaved()
+                    onSaved(settings.value)
                 },
             ) { Text("Lưu") }
         },

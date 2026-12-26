@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -27,7 +26,6 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -36,14 +34,10 @@ import com.vozreader.app.ui.components.SheetBlur
 import com.vozreader.app.ui.theme.LocalReadingStyle
 import com.vozreader.app.ui.theme.card
 
-/**
- * Bản tóm tắt thread bằng AI. [free]: đang dùng bản miễn phí, không phải key của người dùng.
- * Đóng sheet trong lúc đang chạy thì vẫn chạy tiếp, mở lại là thấy.
- */
+/** Bản tóm tắt thread bằng AI. Đóng sheet trong lúc đang chạy thì vẫn chạy tiếp, mở lại là thấy. */
 @Composable
 fun SummarySheet(
     state: SummaryState,
-    free: Boolean,
     textScale: Float,
     onRetry: () -> Unit,
     onSettings: () -> Unit,
@@ -67,24 +61,13 @@ fun SummarySheet(
             )
             when (state) {
                 is SummaryState.Loading -> Column(
-                    Modifier.fillMaxWidth().heightIn(min = 180.dp).padding(vertical = 12.dp),
+                    Modifier.fillMaxWidth().height(180.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
                     LoadingIndicator()
                     Spacer(Modifier.height(8.dp))
                     Text(state.step, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    // Bản miễn phí chạy ngay không qua màn cài đặt, nên phải nói ở đây.
-                    if (free) {
-                        Text(
-                            "Đang dùng bản miễn phí qua Kilo, có lúc chậm. Nội dung thread " +
-                                "(không kèm tên người viết) có thể bị lưu lại để cải thiện AI.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(horizontal = margin).padding(top = 8.dp),
-                        )
-                    }
                 }
 
                 is SummaryState.Failed -> ErrorView(state.error, onRetry = onRetry, compact = true) {
