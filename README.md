@@ -11,6 +11,7 @@
 - **Đọc thread**: mỗi bài là một card với avatar, quote thu gọn được, spoiler, code, smilie inline, video YouTube, link preview, cảm xúc. Thanh chuyển trang (đầu/trước/sau/cuối, nhảy tới trang). Bấm vào quote để nhảy tới bài gốc.
 - **Xem ảnh toàn màn hình**: vuốt giữa các ảnh của trang, chụm hoặc nhấp đúp để phóng to, lưu ảnh gốc về máy (`Pictures/Voz Reader`).
 - **Lưu thread** (Room): nhớ trang đang đọc dở để mở lại đúng chỗ. Vuốt sang ngang để xoá, có nút Hoàn tác.
+- **Đã lưu có bài mới**: mỗi lần vào app, 20 thread lưu hoặc đọc gần nhất trong mục Đã lưu được kiểm tra lại; thread có bài mới hiện ngay đầu Bảng tin kèm số bài mới, mở ra đọc thì tự rời khỏi nhóm. Không chạy nền, không gửi thông báo.
 - **Lịch sử đọc**: tự ghi lại mọi thread đã mở kèm chỗ đọc dở. Trên bảng tin và box, thread đã đọc bị làm mờ, thread có bài mới hiện nhãn "+N bài mới". Mở thread ra có vạch "Bài mới từ đây" ở đúng bài đầu tiên chưa đọc.
 - **Xem trả lời**: cuối bài có nút "N trả lời" mở danh sách các bài trích dẫn bài đó (tính trong các trang đang hiện).
 - **Ẩn người dùng**: bài của người bị ẩn thu lại thành một dòng, chạm để xem; thread họ lập không hiện ở bảng tin và box. Quản lý trong Menu > Người dùng đã ẩn.

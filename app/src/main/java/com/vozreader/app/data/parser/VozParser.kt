@@ -1,5 +1,6 @@
 package com.vozreader.app.data.parser
 
+import com.vozreader.app.data.local.exactCount
 import com.vozreader.app.data.model.FeedPreview
 import com.vozreader.app.data.model.Forum
 import com.vozreader.app.data.model.ForumCategory
@@ -7,6 +8,7 @@ import com.vozreader.app.data.model.Post
 import com.vozreader.app.data.model.SearchResultPage
 import com.vozreader.app.data.model.ThreadListPage
 import com.vozreader.app.data.model.ThreadPage
+import com.vozreader.app.data.model.ThreadProgress
 import com.vozreader.app.data.model.ThreadSummary
 import com.vozreader.app.data.net.VozClient
 import org.jsoup.nodes.Document
@@ -146,6 +148,25 @@ object VozParser {
             page = page,
             totalPages = total,
             targetPostId = target,
+        )
+    }
+
+    /** Chỉ đọc số trang và số thứ tự bài cuối, bỏ qua nội dung bài cho nhẹ. */
+    fun parseThreadProgress(doc: Document): ThreadProgress {
+        val (page, total) = parsePageNav(doc)
+        val posts = doc.select("article.message--post")
+        val last = posts.flatMap { it.select(".message-attribution-opposite a") }
+            .map { it.text().trim() }
+            .filter { it.startsWith("#") }
+            .mapNotNull(::exactCount)
+            .maxOrNull()
+        return ThreadProgress(
+            page = page,
+            totalPages = total,
+            replies = if (page >= total) last?.minus(1)?.coerceAtLeast(0) else null,
+            lastPostAt = posts.mapNotNull {
+                it.selectFirst(".message-attribution-main time")?.attr("data-timestamp")?.toLongOrNull()
+            }.maxOrNull(),
         )
     }
 

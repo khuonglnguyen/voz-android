@@ -30,6 +30,8 @@ data class BookmarkEntity(
     /** Dòng đang đọc dở trong trang (key item của LazyColumn) và độ lệch, để mở lại đúng chỗ. */
     val lastReadKey: String? = null,
     @ColumnInfo(defaultValue = "0") val lastReadOffset: Int = 0,
+    /** Số trả lời đã biết, làm mốc tính bài mới khi thread chưa có trong lịch sử đọc (null: chưa biết). */
+    val knownReplies: Int? = null,
 )
 
 @Dao
@@ -58,6 +60,13 @@ interface BookmarkDao {
             "WHERE threadId = :id",
     )
     suspend fun updateReadPosition(id: String, page: Int, key: String?, offset: Int)
+
+    @Query("UPDATE bookmarks SET knownReplies = :replies WHERE threadId = :id")
+    suspend fun updateKnownReplies(id: String, replies: Int)
+
+    /** Đặt mốc lần đầu, không đè mốc đã có. */
+    @Query("UPDATE bookmarks SET knownReplies = :replies WHERE threadId = :id AND knownReplies IS NULL")
+    suspend fun initKnownReplies(id: String, replies: Int)
 
     @Query("DELETE FROM bookmarks WHERE threadId = :id")
     suspend fun delete(id: String)
@@ -108,12 +117,18 @@ private val MIGRATION_4_5 = object : Migration(4, 5) {
     }
 }
 
+private val MIGRATION_5_6 = object : Migration(5, 6) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE bookmarks ADD COLUMN knownReplies INTEGER")
+    }
+}
+
 @Database(
     entities = [
         BookmarkEntity::class, HistoryEntity::class, HiddenUserEntity::class,
         PinnedForumEntity::class, BlockedWordEntity::class, SearchHistoryEntity::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -127,7 +142,7 @@ abstract class AppDatabase : RoomDatabase() {
     companion object {
         fun create(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "vozreader.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                 .build()
     }
 }

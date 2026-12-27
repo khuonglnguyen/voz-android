@@ -7,6 +7,7 @@ import com.vozreader.app.VozApp
 import com.vozreader.app.data.filter.ThreadFilter
 import com.vozreader.app.data.local.BookmarkEntity
 import com.vozreader.app.data.local.HistoryEntity
+import com.vozreader.app.data.local.exactCount
 import com.vozreader.app.data.model.ThreadSummary
 import com.vozreader.app.data.net.CloudflareChallengeException
 import com.vozreader.app.data.repo.FeedKind
@@ -32,6 +33,7 @@ fun ThreadSummary.toBookmark() = BookmarkEntity(
     lastPage = 1,
     totalPages = lastPage ?: 1,
     savedAt = System.currentTimeMillis(),
+    knownReplies = exactCount(replies),
 )
 
 /** Dùng chung cho các màn có danh sách thread: biết thread nào đã lưu và bật/tắt lưu. */
@@ -80,6 +82,14 @@ class FeedViewModel(private val savedState: SavedStateHandle) : BookmarkAwareVie
         }
     }
 
+    private val savedChecker = SavedNewsChecker(repo, viewModelScope)
+
+    /** Thread đã lưu có bài mới, hiện ở đầu bảng tin. */
+    val savedNews: StateFlow<List<SavedNews>> = savedChecker.news
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun checkSaved(force: Boolean = false) = savedChecker.check(force)
+
     private val _kind = MutableStateFlow(
         FeedKind.entries.firstOrNull { it.name == savedState.get<String>(KIND) } ?: FeedKind.HOT,
     )
@@ -96,6 +106,7 @@ class FeedViewModel(private val savedState: SavedStateHandle) : BookmarkAwareVie
     init {
         lists.getValue(_kind.value).ensureLoaded()
         retryAfterVerification(*lists.values.toTypedArray())
+        viewModelScope.launch { VerificationBus.passed.drop(1).collect { checkSaved() } }
     }
 
     private companion object {

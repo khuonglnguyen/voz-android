@@ -2,6 +2,7 @@ package com.vozreader.app.ui.feed
 
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,6 +25,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -52,6 +55,10 @@ private const val MAX_HIDDEN_TAIL = 60
 @Composable
 fun FeedTab(vm: FeedViewModel = viewModel { FeedViewModel(createSavedStateHandle()) }) {
     val kind by vm.kind.collectAsStateWithLifecycle()
+    val savedNews by vm.savedNews.collectAsStateWithLifecycle()
+    val navigator = LocalNavigator.current
+    // Vào app, hoặc quay lại app sau một lúc: xem thread đã lưu có bài mới không.
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { vm.checkSaved() }
     // Mỗi loại bảng tin giữ vị trí cuộn riêng. Dùng SaveableStateHolder (không phải remember)
     // để vị trí cuộn còn nguyên khi mở bài viết rồi back về, lúc đó màn chính đã rời composition.
     val kindStates = rememberSaveableStateHolder()
@@ -66,7 +73,22 @@ fun FeedTab(vm: FeedViewModel = viewModel { FeedViewModel(createSavedStateHandle
             filter = vm.threadFilter.collectAsStateWithLifecycle().value,
             onToggleSave = vm::toggleSave,
             onOpened = vm::markOpened,
-            header = { KindButtons(kind, vm::select) },
+            onRefresh = {
+                vm.list(kind).refresh()
+                vm.checkSaved(force = true)
+            },
+            // Chung một item với hàng nút: kiểm tra xong thì nhóm này nở ra ngay dưới nút, không bị khuất phía trên.
+            header = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    KindButtons(kind, vm::select)
+                    if (savedNews.isNotEmpty()) {
+                        SavedNewsSection(savedNews) { news ->
+                            vm.markOpened(news.thread)
+                            navigator.openThread(news.thread.url, resume = true)
+                        }
+                    }
+                }
+            },
         )
     }
 }
@@ -97,6 +119,7 @@ fun ThreadFeed(
     listState: LazyListState = rememberLazyListState(),
     showForum: Boolean = true,
     bottomInset: Dp = 0.dp,
+    onRefresh: () -> Unit = list::refresh,
     header: (@Composable () -> Unit)? = null,
 ) {
     val navigator = LocalNavigator.current
@@ -107,7 +130,7 @@ fun ThreadFeed(
 
     RefreshBox(
         isRefreshing = state.isRefreshing && state.items.isNotEmpty(),
-        onRefresh = list::refresh,
+        onRefresh = onRefresh,
     ) {
         LazyColumn(
             state = listState,

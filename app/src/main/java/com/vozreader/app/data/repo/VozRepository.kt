@@ -22,6 +22,7 @@ import com.vozreader.app.data.model.Post
 import com.vozreader.app.data.model.SearchResultPage
 import com.vozreader.app.data.model.ThreadListPage
 import com.vozreader.app.data.model.ThreadPage
+import com.vozreader.app.data.model.ThreadProgress
 import com.vozreader.app.data.model.ThreadSummary
 import com.vozreader.app.data.net.VozClient
 import com.vozreader.app.data.parser.VozParser
@@ -91,6 +92,18 @@ class VozRepository(
         return parse(VozClient.fetch(url)) { VozParser.parseThread(it, url) }.also(threadPages::put)
     }
 
+    /**
+     * Xem thread đã dài tới đâu. Bắt đầu từ trang cuối đã biết [knownPages]: thường vẫn là trang cuối nên chỉ tốn
+     * một lần tải; có thêm trang thì tải tiếp trang cuối mới. Không đụng tới cache trang và lịch sử đọc.
+     */
+    suspend fun threadProgress(threadUrl: String, knownPages: Int): ThreadProgress {
+        val base = threadBase(threadUrl)
+        suspend fun load(page: Int) =
+            parse(VozClient.fetch(if (page <= 1) base else "${base}page-$page"), VozParser::parseThreadProgress)
+        val p = load(knownPages)
+        return if (p.page < p.totalPages) load(p.totalPages) else p
+    }
+
     fun clearThreadPages() = threadPages.clear()
 
     /** Một bài viết bất kỳ theo id (mở trang chứa nó qua /goto/post rồi lấy đúng bài). */
@@ -116,6 +129,9 @@ class VozRepository(
     fun isBookmarked(threadId: String) = bookmarkDao.observeIsSaved(threadId)
     suspend fun saveBookmark(item: BookmarkEntity) = bookmarkDao.upsert(item)
     suspend fun removeBookmark(threadId: String) = bookmarkDao.delete(threadId)
+
+    /** Thread đã lưu mà chưa có mốc số trả lời: lấy số vừa thấy làm mốc để lần sau biết có bài mới. */
+    fun initKnownReplies(threadId: String, replies: Int) = write { bookmarkDao.initKnownReplies(threadId, replies) }
 
     // ---------- Người dùng bị ẩn ----------
 
@@ -199,6 +215,7 @@ class VozRepository(
         val now = System.currentTimeMillis()
         val pages = t.lastPage ?: 1
         val old = historyDao.get(t.id)
+        if (replies != null) bookmarkDao.updateKnownReplies(t.id, replies)
         // Lần mở trước tải lỗi thì số cũ còn nằm đây và mới là số đúng, đừng ghi đè.
         if (t.id !in seenBeforeOpen) seenBeforeOpen[t.id] = old?.knownReplies
         historyDao.upsert(
@@ -235,6 +252,7 @@ class VozRepository(
             val known = if (p.page >= p.totalPages) {
                 p.posts.mapNotNull { exactCount(it.number) }.maxOrNull()?.minus(1)?.coerceAtLeast(0)
             } else null
+            if (known != null) bookmarkDao.updateKnownReplies(id, known)
             val first = p.posts.firstOrNull()?.takeIf { p.page == 1 }
             val old = historyDao.get(id)
             val samePage = old?.lastPage == p.page

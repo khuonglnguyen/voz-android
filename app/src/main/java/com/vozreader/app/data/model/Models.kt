@@ -85,6 +85,15 @@ data class ThreadPage(
     val targetPostId: String?,
 )
 
+/** Thread đang dài tới đâu, không kèm nội dung bài. */
+data class ThreadProgress(
+    val page: Int,
+    val totalPages: Int,
+    /** Số trả lời; null nếu đây chưa phải trang cuối nên chưa biết. */
+    val replies: Int?,
+    val lastPostAt: Long?,
+)
+
 @Immutable
 data class Post(
     val id: String,
