@@ -100,11 +100,12 @@ class SavedNewsChecker(private val repo: VozRepository, private val scope: Corou
             .map { (b, p, state) -> SavedNews(b.toSummary(p), state) }
     }.distinctUntilChanged().flowOn(Dispatchers.Default)
 
-    /** [force]: người dùng kéo làm mới, bỏ qua khoảng nghỉ giữa hai lần kiểm tra. */
+    /** [force]: người dùng kéo làm mới, chỉ cần nghỉ ngắn giữa hai lần kiểm tra. */
     fun check(force: Boolean = false) {
         if (job?.isActive == true) return
         val last = checkedAt
-        if (!force && last != null && SystemClock.elapsedRealtime() - last < CHECK_INTERVAL) return
+        val interval = if (force) FORCED_INTERVAL else CHECK_INTERVAL
+        if (last != null && SystemClock.elapsedRealtime() - last < interval) return
         job = scope.launch {
             // Lỗi thì không ghi checkedAt, để lần vào app sau kiểm tra lại ngay.
             if (runCheck()) checkedAt = SystemClock.elapsedRealtime()
@@ -148,6 +149,8 @@ class SavedNewsChecker(private val repo: VozRepository, private val scope: Corou
 
     private companion object {
         const val CHECK_INTERVAL = 10 * 60_000L
+        /** Mỗi lần kiểm tra tốn tới vài chục lượt tải, nên kéo làm mới liên tục cũng không kiểm tra lại ngay. */
+        const val FORCED_INTERVAL = 2 * 60_000L
         /** Chỉ kiểm tra các thread lưu/đọc gần nhất, để không dội quá nhiều lượt tải lên voz. */
         const val MAX_THREADS = 20
         const val PARALLEL = 3

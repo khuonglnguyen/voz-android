@@ -21,6 +21,7 @@ object VozParser {
     private val THREAD_ID_CLASS = Regex("""js-threadListItem-(\d+)""")
     private val THREAD_ID_URL = Regex("""/t/[^/]*\.(\d+)""")
     private val POST_ID = Regex("""post-(\d+)""")
+    private val BLANK_LINES = Regex("\n{3,}")
     private val GOTO_ID = Regex("""[?&]id=(\d+)""")
 
     // ---------- Trang chủ: danh sách box ----------
@@ -85,7 +86,7 @@ object VozParser {
             FeedPreview(
                 text = p.selectFirst(".vozFeedPreview-text")?.wholeText()
                     ?.lines()?.joinToString("\n") { it.trim() }
-                    ?.replace(Regex("\n{3,}"), "\n\n")?.trim()?.ifBlank { null },
+                    ?.replace(BLANK_LINES, "\n\n")?.trim()?.ifBlank { null },
                 imageUrl = p.selectFirst(".vozFeedPreview-thumb")?.let { img ->
                     img.attr("src").ifBlank { img.attr("data-src") }
                 }?.ifBlank { null }?.let(VozClient::absolute),

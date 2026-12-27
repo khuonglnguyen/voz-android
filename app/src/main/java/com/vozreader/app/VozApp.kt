@@ -55,7 +55,7 @@ class VozApp : Application(), SingletonImageLoader.Factory {
     // Coil dùng chung OkHttp (cùng User-Agent và cookie) để tải được ảnh qua proxy của voz.
     // Bỏ cache HTTP vì Coil đã có cache đĩa riêng, không thì mỗi ảnh có thể bị lưu hai lần.
     override fun newImageLoader(context: PlatformContext): ImageLoader {
-        val http = VozClient.http.newBuilder().cache(null).build()
+        val http by lazy { VozClient.http.newBuilder().cache(null).build() }
         return ImageLoader.Builder(context)
             .components {
                 add(OkHttpNetworkFetcherFactory(callFactory = { http }))

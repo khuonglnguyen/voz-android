@@ -242,11 +242,16 @@ class VozRepository(
         historyDao.trim(HISTORY_LIMIT)
     }
 
-    /** Tải xong một trang thread: cập nhật lịch sử, và trang đang đọc nếu thread đã lưu. */
-    fun recordVisit(p: ThreadPage) {
+    /**
+     * Tải xong một trang thread: cập nhật lịch sử, và trang đang đọc nếu thread đã lưu.
+     * [reading] = false: trang chỉ được nối thêm khi cuộn liên tục, người dùng chưa chắc đã đọc tới, nên giữ
+     * nguyên chỗ đang đọc. Không thì app xuống nền giữa lúc tải sẽ bị ghi đè chỗ đọc vừa lưu.
+     */
+    fun recordVisit(p: ThreadPage, reading: Boolean = true) {
         val id = p.threadId ?: return
         write {
-            bookmarkDao.updateProgress(id, p.page, p.totalPages)
+            if (reading) bookmarkDao.updateProgress(id, p.page, p.totalPages)
+            else bookmarkDao.updateTotalPages(id, p.totalPages)
             val now = System.currentTimeMillis()
             // Chỉ ở trang cuối mới biết chính xác tổng số bài (số thứ tự bài cuối cùng).
             val known = if (p.page >= p.totalPages) {
@@ -255,7 +260,8 @@ class VozRepository(
             if (known != null) bookmarkDao.updateKnownReplies(id, known)
             val first = p.posts.firstOrNull()?.takeIf { p.page == 1 }
             val old = historyDao.get(id)
-            val samePage = old?.lastPage == p.page
+            val lastPage = if (reading) p.page else old?.lastPage ?: p.page
+            val samePage = old?.lastPage == lastPage
             historyDao.upsert(
                 HistoryEntity(
                     threadId = id,
@@ -264,7 +270,7 @@ class VozRepository(
                     forumName = p.forumName ?: old?.forumName,
                     authorName = first?.authorName ?: old?.authorName,
                     authorAvatar = first?.authorAvatar ?: old?.authorAvatar,
-                    lastPage = p.page,
+                    lastPage = lastPage,
                     totalPages = p.totalPages,
                     // Mốc đọc chỉ đúng với trang đã ghi nó.
                     lastReadKey = if (samePage) old.lastReadKey else null,

@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -88,7 +89,19 @@ class FeedViewModel(private val savedState: SavedStateHandle) : BookmarkAwareVie
     val savedNews: StateFlow<List<SavedNews>> = savedChecker.news
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    fun checkSaved(force: Boolean = false) = savedChecker.check(force)
+    /**
+     * Chờ bảng tin tải xong mới kiểm tra để không tranh mạng với nó; bảng tin đang lỗi thì thôi.
+     * Đang tiết kiệm dữ liệu thì chỉ kiểm tra khi người dùng tự kéo làm mới ([force]).
+     */
+    fun checkSaved(force: Boolean = false) {
+        val app = VozApp.instance
+        if (!force && app.settings.dataSaver.value && app.network.metered.value) return
+        val feed = list(_kind.value).state
+        viewModelScope.launch {
+            val s = feed.first { !it.isRefreshing && (it.page > 0 || it.error != null) }
+            if (s.error == null) savedChecker.check(force)
+        }
+    }
 
     private val _kind = MutableStateFlow(
         FeedKind.entries.firstOrNull { it.name == savedState.get<String>(KIND) } ?: FeedKind.HOT,

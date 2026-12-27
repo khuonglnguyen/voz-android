@@ -55,6 +55,9 @@ interface BookmarkDao {
     )
     suspend fun updateProgress(id: String, page: Int, total: Int)
 
+    @Query("UPDATE bookmarks SET totalPages = :total WHERE threadId = :id")
+    suspend fun updateTotalPages(id: String, total: Int)
+
     @Query(
         "UPDATE bookmarks SET lastPage = :page, lastReadKey = :key, lastReadOffset = :offset " +
             "WHERE threadId = :id",

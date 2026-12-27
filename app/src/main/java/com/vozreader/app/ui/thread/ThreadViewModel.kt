@@ -175,6 +175,9 @@ class ThreadViewModel(
     private var job: Job? = null
     private var appendJob: Job? = null
     private var prependJob: Job? = null
+    /** Phân trang: đang tải trước trang [prefetchPage] vào cache của repository. */
+    private var prefetchJob: Job? = null
+    private var prefetchPage = 0
     /** Trang đang/đã yêu cầu gần nhất, để "Thử lại" tải đúng trang. */
     private var lastRequest: Int? = initialPage
     private var lastAnchor: ReadAnchor? = null
@@ -266,7 +269,7 @@ class ThreadViewModel(
                         val ok = st.last?.page == last.page && p.page > last.page
                         st.copy(appending = false, pages = if (ok) st.pages + p else st.pages)
                     }
-                    repo.recordVisit(p)
+                    repo.recordVisit(p, reading = false)
                 }
                 .onFailure { e -> _state.update { it.copy(appending = false, appendError = e) } }
         }
@@ -285,10 +288,19 @@ class ThreadViewModel(
                         val ok = st.first?.page == first.page && p.page < first.page
                         st.copy(prepending = false, pages = if (ok) listOf(p) + st.pages else st.pages)
                     }
-                    repo.recordVisit(p)
+                    repo.recordVisit(p, reading = false)
                 }
                 .onFailure { e -> _state.update { it.copy(prepending = false, prependError = e) } }
         }
+    }
+
+    /** Phân trang: tải sẵn trang sau vào cache để bấm sang là hiện ngay. Lỗi thì thôi, lúc sang trang sẽ tải lại. */
+    fun prefetchNext() {
+        val s = _state.value
+        val last = s.last ?: return
+        if (s.loading || last.page >= s.totalPages || prefetchJob?.isActive == true) return
+        prefetchPage = last.page + 1
+        prefetchJob = viewModelScope.launch { fetch(last.url, last.page + 1) }
     }
 
     private fun load(page: Int?, anchor: ReadAnchor? = null) {
@@ -297,8 +309,12 @@ class ThreadViewModel(
         job?.cancel()
         appendJob?.cancel()
         prependJob?.cancel()
+        // Đang tải trước đúng trang này thì chờ nó xong rồi lấy từ cache, khỏi tải hai lần.
+        val prefetching = prefetchJob?.takeIf { it.isActive && page == prefetchPage }
+        if (prefetching == null) prefetchJob?.cancel()
         _state.update { it.copy(loading = true, error = null, appending = false, prepending = false) }
         job = viewModelScope.launch {
+            prefetching?.join()
             // Lần đầu mở URL gốc (có thể là /goto/post, /post-123, /latest); sau đó đi theo số trang.
             val url = _state.value.first?.url ?: restoredUrl ?: initialUrl
             fetch(url, page)
@@ -432,7 +448,7 @@ class ThreadViewModel(
 
     /**
      * Ghi chỗ đang đọc (lịch sử, và bookmark nếu đã lưu). Gọi khi rời màn hình, không gọi trong lúc cuộn.
-     * Luôn ghi dù vị trí không đổi: từ lần ghi trước, trang tải trước (recordVisit) hoặc màn khác của
+     * Luôn ghi dù vị trí không đổi: từ lần ghi trước, lần tải lại (recordVisit) hoặc màn khác của
      * cùng thread có thể đã ghi đè.
      */
     fun saveReadPosition(page: Int, anchor: ReadAnchor?) {

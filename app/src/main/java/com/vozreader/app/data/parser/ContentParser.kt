@@ -23,6 +23,7 @@ import org.jsoup.nodes.TextNode
  */
 object ContentParser {
 
+    private val SPACES = Regex("""\s+""")
     private val COLOR_RGB = Regex("""rgb\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)""")
     private val COLOR_HEX = Regex("""#([0-9a-fA-F]{6}|[0-9a-fA-F]{3})\b""")
     private val YOUTUBE_ID = Regex("""(?:youtube(?:-nocookie)?\.com/(?:embed/|watch\?v=|shorts/)|youtu\.be/)([\w-]{6,})""")
@@ -119,7 +120,7 @@ object ContentParser {
 
         private fun appendText(raw: String) {
             if (raw.isEmpty()) return
-            var t = raw.replace(Regex("\\s+"), " ")
+            var t = raw.replace(SPACES, " ")
             if (last == null || last == ' ' || last == '\n') t = t.trimStart()
             put(t)
         }

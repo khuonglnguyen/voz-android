@@ -89,6 +89,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -141,12 +142,14 @@ import com.vozreader.app.ui.components.ThreadSkeleton
 import com.vozreader.app.ui.components.blurDialogProperties
 import com.vozreader.app.ui.components.contentType
 import com.vozreader.app.ui.menu.AiSettingsDialog
+import com.vozreader.app.ui.theme.LocalDataSaver
 import com.vozreader.app.ui.theme.LocalReadingStyle
 import com.vozreader.app.ui.theme.card
 import com.vozreader.app.ui.theme.page
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 @Composable
@@ -369,6 +372,20 @@ fun ThreadScreen(url: String, initialPage: Int?, resumeAt: ReadAnchor? = null, r
             val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: return@snapshotFlow false
             info.totalItemsCount - lastVisible <= PREFETCH_ITEMS
         }.collect { near -> if (near) vm.loadNext() }
+    }
+
+    // Phân trang: đọc gần hết trang thì tải sẵn trang sau. Đang tiết kiệm dữ liệu thì chờ người dùng bấm.
+    val dataSaver = LocalDataSaver.current
+    LaunchedEffect(continuous, dataSaver, state.loadId, state.loading) {
+        if (continuous || dataSaver || state.loading) return@LaunchedEffect
+        // Chờ danh sách được đo lại với trang mới, không thì đọc nhầm vị trí của trang cũ.
+        withFrameNanos { }
+        snapshotFlow {
+            val info = listState.layoutInfo
+            val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: return@snapshotFlow false
+            info.totalItemsCount - lastVisible <= PREFETCH_ITEMS
+        }.first { it }
+        vm.prefetchNext()
     }
 
     // Ghi chỗ đang đọc khi rời màn hình hoặc app xuống nền, không ghi trong lúc cuộn cho đỡ tốn.
@@ -773,7 +790,7 @@ fun ThreadScreen(url: String, initialPage: Int?, resumeAt: ReadAnchor? = null, r
     }
 }
 
-/** Cuộn liên tục: còn ngần này item nữa là hết danh sách thì tải trước trang sau (một bài ≈ 3–6 item). */
+/** Còn ngần này item nữa là hết danh sách thì tải trước trang sau (một bài ≈ 3–6 item). */
 private const val PREFETCH_ITEMS = 30
 
 /** Chỉ lấy lề trên của [source], đọc lúc đo (layout) nên lề đổi cũng không phải dựng lại. */

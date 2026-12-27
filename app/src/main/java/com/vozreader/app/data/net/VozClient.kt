@@ -12,11 +12,14 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import okhttp3.Cache
+import okhttp3.Call
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import java.io.File
@@ -32,32 +35,45 @@ class CloudflareChallengeException(val url: String) :
 /** Lỗi do XenForo trả về (vd: "Bạn phải đăng nhập..."). */
 class VozException(message: String) : IOException(message)
 
+/**
+ * Gọi ngay trên luồng hiện tại; coroutine bị huỷ (back, nhảy trang) thì ngắt luôn kết nối thay vì tải cho hết.
+ * Không dùng `enqueue`: hàng đợi của OkHttp chung với Coil, trang sẽ phải chờ sau các ảnh đang tải.
+ */
+internal suspend fun <T> Call.executeCancellable(read: (Response) -> T): T =
+    suspendCancellableCoroutine { cont ->
+        cont.invokeOnCancellation { cancel() }
+        cont.resumeWith(runCatching { execute().use(read) })
+    }
+
 object VozClient {
     lateinit var userAgent: String
         private set
-    lateinit var http: OkHttpClient
-        private set
+
+    /** Dựng ở lần dùng đầu tiên (luồng mạng) chứ không phải lúc mở app, vì phải nạp cả bộ TLS. */
+    val http: OkHttpClient by lazy { buildHttp() }
 
     private lateinit var cookies: CookieStore
+    private lateinit var cacheDir: File
 
     fun init(context: Context) {
         userAgent = loadUserAgent(context)
         cookies = openCookies(context)
-
-        http = OkHttpClient.Builder()
-            .cookieJar(cookies)
-            .cache(Cache(File(context.cacheDir, "http"), 100L * 1024 * 1024))
-            .connectTimeout(20, TimeUnit.SECONDS)
-            .readTimeout(30, TimeUnit.SECONDS)
-            .addInterceptor { chain ->
-                val req = chain.request().newBuilder()
-                    .header("User-Agent", userAgent)
-                    .header("Accept-Language", "vi-VN,vi;q=0.9,en;q=0.8")
-                    .build()
-                chain.proceed(req)
-            }
-            .build()
+        cacheDir = context.cacheDir
     }
+
+    private fun buildHttp() = OkHttpClient.Builder()
+        .cookieJar(cookies)
+        .cache(Cache(File(cacheDir, "http"), 100L * 1024 * 1024))
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
+        .addInterceptor { chain ->
+            val req = chain.request().newBuilder()
+                .header("User-Agent", userAgent)
+                .header("Accept-Language", "vi-VN,vi;q=0.9,en;q=0.8")
+                .build()
+            chain.proceed(req)
+        }
+        .build()
 
     /**
      * User-Agent của WebView: cookie Cloudflare gắn với User-Agent, nên OkHttp và WebView phải dùng cùng một UA.
@@ -124,24 +140,22 @@ object VozClient {
             .url(target)
             .header("Accept", "text/html,application/xhtml+xml")
             .build()
-        http.newCall(request).execute().use { resp ->
-            val body = resp.body.string()
-            val finalUrl = resp.request.url.toString()
-            if (isChallenge(resp.code, body, resp.header("cf-mitigated"))) {
-                throw CloudflareChallengeException(target)
-            }
-            val doc = Jsoup.parse(body, finalUrl)
-            if (!resp.isSuccessful) {
-                throw VozException(errorMessage(doc) ?: "Lỗi máy chủ (${resp.code})")
-            }
-            // Trang lỗi của XenForo vẫn có thể trả về 200 với template "error".
-            if (doc.selectFirst("html[data-template=error]") != null ||
-                doc.selectFirst("html[data-template=login]") != null
-            ) {
-                throw VozException(errorMessage(doc) ?: "Không thể xem nội dung này khi chưa đăng nhập")
-            }
-            doc
+        // Response đã đóng ở đây, chỉ còn đọc mã trả về, header và URL cuối.
+        val (resp, body) = http.newCall(request).executeCancellable { it to it.body.string() }
+        if (isChallenge(resp.code, body, resp.header("cf-mitigated"))) {
+            throw CloudflareChallengeException(target)
         }
+        val doc = Jsoup.parse(body, resp.request.url.toString())
+        if (!resp.isSuccessful) {
+            throw VozException(errorMessage(doc) ?: "Lỗi máy chủ (${resp.code})")
+        }
+        // Trang lỗi của XenForo vẫn có thể trả về 200 với template "error".
+        if (doc.selectFirst("html[data-template=error]") != null ||
+            doc.selectFirst("html[data-template=login]") != null
+        ) {
+            throw VozException(errorMessage(doc) ?: "Không thể xem nội dung này khi chưa đăng nhập")
+        }
+        doc
     }
 
     private fun isChallenge(code: Int, body: String, mitigated: String?): Boolean =
