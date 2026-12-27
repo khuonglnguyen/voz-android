@@ -70,6 +70,21 @@ object ContentParser {
         private var linkContext: String? = null
         private var last: Char? = null
 
+        /** Các style/link đang mở, để [flush] giữa chừng mở lại chúng trên builder mới. */
+        private val open = mutableListOf<AnnotatedString.Builder.() -> Unit>()
+
+        /**
+         * Ghi [body] trong một style/link. Trong [body] có thể gặp ảnh, quote... làm [flush] thay builder,
+         * nên luôn mở/đóng qua đây chứ đừng gọi thẳng push/pop.
+         */
+        private inline fun within(noinline push: AnnotatedString.Builder.() -> Unit, body: () -> Unit) {
+            open += push
+            sb.push()
+            body()
+            sb.pop()
+            open.removeAt(open.lastIndex)
+        }
+
         /** Mọi thao tác ghi chữ đều đi qua đây để theo dõi ký tự cuối mà không phải dựng lại chuỗi. */
         private fun put(text: String) {
             if (text.isEmpty()) return
@@ -92,6 +107,7 @@ object ContentParser {
                 blocks += ContentBlock.Text(trimmed, images, splitText(trimmed, images))
             }
             sb = AnnotatedString.Builder()
+            open.forEach { push -> sb.push() }
             inline = mutableMapOf()
             last = null
         }
@@ -150,9 +166,7 @@ object ContentParser {
                 el.hasClass("bbCodeSpoiler") -> spoiler(el)
 
                 el.hasClass("bbCodeInlineSpoiler") -> {
-                    sb.pushStyle(SpanStyle(background = Color(0x55888888)))
-                    walkChildren(el)
-                    sb.pop()
+                    styled(el, SpanStyle(background = Color(0x55888888)))
                 }
 
                 el.hasClass("bbCodeBlock--unfurl") -> unfurl(el)
@@ -211,9 +225,7 @@ object ContentParser {
         }
 
         private fun styled(el: Element, style: SpanStyle) {
-            sb.pushStyle(style)
-            walkChildren(el)
-            sb.pop()
+            within({ pushStyle(style) }) { walkChildren(el) }
         }
 
         private fun smilie(el: Element) {
@@ -327,11 +339,13 @@ object ContentParser {
                 return
             }
             // Không gắn màu ở đây: màu link theo theme, giao diện tô lúc vẽ (xem RichText).
-            sb.pushLink(LinkAnnotation.Url(href))
-            val before = sb.length
-            walkChildren(el)
-            if (sb.length == before) appendText(href)
-            sb.pop()
+            within({ pushLink(LinkAnnotation.Url(href)) }) {
+                val builder = sb
+                val before = sb.length
+                walkChildren(el)
+                // Builder đã đổi nghĩa là trong link có block riêng, không phải link rỗng.
+                if (sb === builder && sb.length == before) appendText(href)
+            }
         }
 
         private fun list(el: Element, ordered: Boolean) {
