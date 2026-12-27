@@ -17,22 +17,29 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.vozreader.app.ui.components.blurDialogProperties
 
-/** Danh sách người dùng đang bị ẩn bài, để bỏ ẩn mà không phải tìm lại bài của họ. */
+/**
+ * Danh sách người hoặc box đang ẩn / theo dõi, để bỏ ra mà không phải tìm lại trên bảng tin.
+ * [names]: khoá -> tên hiện ra. [emptyText]: cách thêm, khi chưa có gì.
+ */
 @Composable
-fun HiddenUsersDialog(names: List<String>, onUnhide: (String) -> Unit, onDismiss: () -> Unit) {
+fun NamesDialog(
+    title: String,
+    names: List<Pair<String, String>>,
+    emptyText: String,
+    removeLabel: String,
+    onRemove: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
     AlertDialog(
         onDismissRequest = onDismiss,
         properties = blurDialogProperties(),
-        title = { Text("Người dùng đã ẩn") },
+        title = { Text(title) },
         text = {
             if (names.isEmpty()) {
-                Text(
-                    "Chưa ẩn ai. Nhấn giữ một bài viết rồi chọn \"Ẩn bài của…\" để ẩn. " +
-                        "Thread họ lập cũng không hiện ở bảng tin và box.",
-                )
+                Text(emptyText)
             } else {
                 LazyColumn(Modifier.heightIn(max = 400.dp)) {
-                    items(names, key = { it }) { name ->
+                    items(names, key = { it.first }) { (id, name) ->
                         Row(Modifier.fillMaxWidth().animateItem(), verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 name,
@@ -41,7 +48,7 @@ fun HiddenUsersDialog(names: List<String>, onUnhide: (String) -> Unit, onDismiss
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f),
                             )
-                            TextButton(shapes = ButtonDefaults.shapes(), onClick = { onUnhide(name) }) { Text("Bỏ ẩn") }
+                            TextButton(shapes = ButtonDefaults.shapes(), onClick = { onRemove(id) }) { Text(removeLabel) }
                         }
                     }
                 }

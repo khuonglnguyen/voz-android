@@ -17,6 +17,8 @@ import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.PersonAdd
+import androidx.compose.material.icons.outlined.PersonRemove
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material.icons.outlined.Visibility
@@ -96,6 +98,8 @@ fun PostActionsSheet(
     threadTitle: String,
     onSelectText: () -> Unit,
     onFilterAuthor: () -> Unit,
+    authorFollowed: Boolean,
+    onToggleFollowed: () -> Unit,
     authorHidden: Boolean,
     onToggleHidden: () -> Unit,
     onDismiss: () -> Unit,
@@ -133,7 +137,7 @@ fun PostActionsSheet(
                     )
                 }
             }
-            val count = if (post.authorUrl != null) 7 else 6
+            val count = if (post.authorUrl != null) 8 else 7
             SheetItem(0, count, Icons.Outlined.ContentCopy, "Sao chép nội dung") {
                 closeThen { copy(post.blocks.plainText()) }
             }
@@ -147,11 +151,16 @@ fun PostActionsSheet(
             }
             SheetItem(
                 5, count,
+                if (authorFollowed) Icons.Outlined.PersonRemove else Icons.Outlined.PersonAdd,
+                if (authorFollowed) "Bỏ theo dõi ${post.authorName}" else "Theo dõi ${post.authorName}",
+            ) { closeThen(onToggleFollowed) }
+            SheetItem(
+                6, count,
                 if (authorHidden) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
                 if (authorHidden) "Bỏ ẩn ${post.authorName}" else "Ẩn bài của ${post.authorName}",
             ) { closeThen(onToggleHidden) }
             if (post.authorUrl != null) {
-                SheetItem(6, count, Icons.Outlined.Person, "Xem trang cá nhân của ${post.authorName}") {
+                SheetItem(7, count, Icons.Outlined.Person, "Xem trang cá nhân của ${post.authorName}") {
                     closeThen { navigator.openExternal(post.authorUrl) }
                 }
             }

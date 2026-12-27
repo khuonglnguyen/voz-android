@@ -49,6 +49,8 @@ data class ThreadSummary(
     val downVotes: Int?,
     /** Đoạn trích (chỉ có ở kết quả tìm kiếm). */
     val snippet: String? = null,
+    /** Lần trả lời gần nhất (giây), để xếp thứ tự khi gộp nhiều box. */
+    val lastPostTimestamp: Long? = null,
 )
 
 /** Phần xem trước của bài đầu tiên trên các trang /feeds/... */

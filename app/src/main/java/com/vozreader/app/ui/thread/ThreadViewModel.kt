@@ -366,6 +366,12 @@ class ThreadViewModel(
 
     fun unhideUser(name: String) = repo.unhideUser(name)
 
+    val followedUsers: StateFlow<Set<String>> = repo.followedUsers().map { it.toSet() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+
+    fun setFollowed(name: String, followed: Boolean) =
+        if (followed) repo.followUser(name) else repo.unfollowUser(name)
+
     /** Xem một bài đang bị thu lại, không bỏ ẩn người viết. */
     fun reveal(postId: String) = revealed.update { it + postId }
 

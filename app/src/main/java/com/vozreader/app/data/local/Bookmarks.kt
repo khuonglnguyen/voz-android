@@ -126,12 +126,30 @@ private val MIGRATION_5_6 = object : Migration(5, 6) {
     }
 }
 
+private val MIGRATION_6_7 = object : Migration(6, 7) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `followed_users` (`name` TEXT NOT NULL, `followedAt` INTEGER NOT NULL, " +
+                "PRIMARY KEY(`name`))",
+        )
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `followed_words` (`word` TEXT NOT NULL, `addedAt` INTEGER NOT NULL, " +
+                "PRIMARY KEY(`word`))",
+        )
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `hidden_forums` (`id` TEXT NOT NULL, `title` TEXT NOT NULL, " +
+                "`hiddenAt` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        )
+    }
+}
+
 @Database(
     entities = [
         BookmarkEntity::class, HistoryEntity::class, HiddenUserEntity::class,
         PinnedForumEntity::class, BlockedWordEntity::class, SearchHistoryEntity::class,
+        FollowedUserEntity::class, FollowedWordEntity::class, HiddenForumEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -141,11 +159,15 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun pinnedForums(): PinnedForumDao
     abstract fun blockedWords(): BlockedWordDao
     abstract fun searchHistory(): SearchHistoryDao
+    abstract fun following(): FollowingDao
+    abstract fun hiddenForums(): HiddenForumDao
 
     companion object {
         fun create(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "vozreader.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                .addMigrations(
+                    MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7,
+                )
                 .build()
     }
 }

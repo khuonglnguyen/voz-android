@@ -32,9 +32,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.vozreader.app.ui.components.blurDialogProperties
 
-/** Thêm và bỏ các từ khoá chặn thread theo tiêu đề. */
+/** Thêm và bỏ từ khoá so với tiêu đề thread: từ bị chặn, hoặc từ quan tâm. */
 @Composable
-fun BlockedWordsDialog(
+fun WordsDialog(
+    title: String,
+    description: String,
+    removeLabel: String,
     words: List<String>,
     onAdd: (String) -> Unit,
     onRemove: (String) -> Unit,
@@ -49,10 +52,10 @@ fun BlockedWordsDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         properties = blurDialogProperties(),
-        title = { Text("Từ khoá đã chặn") },
+        title = { Text(title) },
         text = {
             Column {
-                Text("Thread có từ này trong tiêu đề sẽ không hiện ở bảng tin và box. Khớp nguyên từ, phân biệt dấu.")
+                Text(description)
                 OutlinedTextField(
                     value = text,
                     onValueChange = { text = it },
@@ -77,7 +80,7 @@ fun BlockedWordsDialog(
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f),
                             )
-                            TextButton(shapes = ButtonDefaults.shapes(), onClick = { onRemove(word) }) { Text("Bỏ chặn") }
+                            TextButton(shapes = ButtonDefaults.shapes(), onClick = { onRemove(word) }) { Text(removeLabel) }
                         }
                     }
                 }

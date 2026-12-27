@@ -137,6 +137,7 @@ import com.vozreader.app.ui.components.LocalQuoteHandler
 import com.vozreader.app.ui.components.PostInset
 import com.vozreader.app.ui.components.RefreshBox
 import com.vozreader.app.ui.components.ScrollFab
+import com.vozreader.app.ui.components.InterestTag
 import com.vozreader.app.ui.components.Tag
 import com.vozreader.app.ui.components.ThreadSkeleton
 import com.vozreader.app.ui.components.blurDialogProperties
@@ -163,6 +164,7 @@ fun ThreadScreen(url: String, initialPage: Int?, resumeAt: ReadAnchor? = null, r
     val filter = view.filter
     val hiddenUsers = view.hiddenUsers
     val content = view.content
+    val followedUsers by vm.followedUsers.collectAsStateWithLifecycle()
     val saved by vm.isSaved.collectAsStateWithLifecycle()
     val settings = VozApp.instance.settings
     val textScale by settings.textScale.collectAsStateWithLifecycle()
@@ -595,7 +597,12 @@ fun ThreadScreen(url: String, initialPage: Int?, resumeAt: ReadAnchor? = null, r
                                 detectTapGestures(onLongPress = { onLongPress(row.post) })
                             }
                             when (row) {
-                                is PostRow.Header -> PostHeader(row.post, bg, press) { actionPost = row.post }
+                                is PostRow.Header -> PostHeader(
+                                    post = row.post,
+                                    followed = row.post.authorName in followedUsers,
+                                    bg = bg,
+                                    modifier = press,
+                                ) { actionPost = row.post }
                                 is PostRow.Block -> Box(
                                     Modifier
                                         .fillMaxWidth()
@@ -705,6 +712,8 @@ fun ThreadScreen(url: String, initialPage: Int?, resumeAt: ReadAnchor? = null, r
             threadTitle = page?.title.orEmpty(),
             onSelectText = { selectPost = post },
             onFilterAuthor = { vm.setFilter(PostFilter.Author(post.authorName)) },
+            authorFollowed = post.authorName in followedUsers,
+            onToggleFollowed = { vm.setFollowed(post.authorName, post.authorName !in followedUsers) },
             authorHidden = post.authorName in hiddenUsers,
             onToggleHidden = {
                 val name = post.authorName
@@ -1059,7 +1068,7 @@ private fun ThreadHeader(page: ThreadPage, totalPages: Int, onForumClick: () -> 
 
 /** Đầu bài: avatar, tên, chức danh, thời gian, số thứ tự. */
 @Composable
-private fun PostHeader(post: Post, bg: Color, modifier: Modifier, onMore: () -> Unit) {
+private fun PostHeader(post: Post, followed: Boolean, bg: Color, modifier: Modifier, onMore: () -> Unit) {
     Column(
         Modifier
             .fillMaxWidth()
@@ -1083,6 +1092,10 @@ private fun PostHeader(post: Post, bg: Color, modifier: Modifier, onMore: () -> 
                     if (post.isThreadStarter) {
                         Spacer(Modifier.width(6.dp))
                         Tag("Thớt", MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer)
+                    }
+                    if (followed) {
+                        Spacer(Modifier.width(6.dp))
+                        InterestTag("Theo dõi")
                     }
                 }
                 Text(

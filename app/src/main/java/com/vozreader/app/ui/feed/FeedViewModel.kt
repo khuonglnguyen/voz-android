@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.vozreader.app.VozApp
 import com.vozreader.app.data.filter.ThreadFilter
+import com.vozreader.app.data.filter.ThreadInterest
 import com.vozreader.app.data.local.BookmarkEntity
 import com.vozreader.app.data.local.HistoryEntity
 import com.vozreader.app.data.local.exactCount
@@ -54,6 +55,18 @@ open class BookmarkAwareViewModel : ViewModel() {
     val threadFilter: StateFlow<ThreadFilter> = repo.threadFilter()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ThreadFilter())
 
+    /** Người và từ khoá đang theo dõi, để gắn nhãn cho thread. */
+    val interest: StateFlow<ThreadInterest> = repo.threadInterest()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ThreadInterest())
+
+    fun followUser(name: String) = repo.followUser(name)
+    fun unfollowUser(name: String) = repo.unfollowUser(name)
+    fun followWord(word: String) = repo.followWord(word)
+    fun blockWord(word: String) = repo.blockWord(word)
+    fun hideUser(name: String) = repo.hideUser(name)
+    fun hideForum(url: String, title: String) = repo.hideForum(url, title)
+    fun unpinForum(url: String) = repo.unpinForum(url)
+
     fun markOpened(thread: ThreadSummary) = repo.markOpened(thread)
 
     fun toggleSave(thread: ThreadSummary) {
@@ -73,14 +86,39 @@ open class BookmarkAwareViewModel : ViewModel() {
     }
 }
 
-/** [savedState] nhớ loại bảng tin đang chọn qua lúc hệ thống kill app dưới nền. */
+/** [savedState] nhớ mục đang chọn qua lúc hệ thống kill app dưới nền; mở mới thì theo cài đặt. */
 class FeedViewModel(private val savedState: SavedStateHandle) : BookmarkAwareViewModel() {
+
+    private val pinnedFeed = repo.pinnedFeed()
 
     private val lists: Map<FeedKind, PagedList<ThreadSummary>> = FeedKind.entries.associateWith { kind ->
         PagedList(viewModelScope, key = { it.id }) { page ->
-            val r = repo.feed(kind, page)
-            PageResult(r.threads, r.page, r.totalPages)
+            if (kind == FeedKind.PINNED) {
+                val r = pinnedFeed.load(page)
+                PageResult(r.threads, r.step, r.totalSteps)
+            } else {
+                val r = repo.feed(kind, page)
+                PageResult(r.threads, r.page, r.totalPages)
+            }
         }
+    }
+
+    /** Bộ lọc của các bảng tin chung, có thêm các box bị ẩn. Mục "Của bạn" dùng [threadFilter]. */
+    val feedFilter: StateFlow<ThreadFilter> = repo.feedFilter()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ThreadFilter())
+
+    /** Id các box đã ghim; null khi chưa đọc xong. */
+    val pinnedIds: StateFlow<Set<String>?> = repo.pinnedForums().map { list -> list.mapTo(HashSet()) { it.id } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** Mục "Của bạn": bỏ ghim box đã đưa thread vào, không phải box gốc của thread. */
+    fun unpinAction(thread: ThreadSummary): ForumAction? =
+        pinnedFeed.sourceOf(thread.id)?.let { ForumAction.Unpin(it.url, it.title) }
+
+    /** Đang xem mục "Của bạn" mà danh sách ghim đã khác lúc tải thì tải lại. */
+    fun syncPinned(ids: Set<String>) {
+        val loaded = pinnedFeed.loadedIds ?: return
+        if (loaded != ids) list(FeedKind.PINNED).refresh()
     }
 
     private val savedChecker = SavedNewsChecker(repo, viewModelScope)
@@ -104,7 +142,7 @@ class FeedViewModel(private val savedState: SavedStateHandle) : BookmarkAwareVie
     }
 
     private val _kind = MutableStateFlow(
-        FeedKind.entries.firstOrNull { it.name == savedState.get<String>(KIND) } ?: FeedKind.HOT,
+        FeedKind.entries.firstOrNull { it.name == savedState.get<String>(KIND) } ?: VozApp.instance.settings.startFeed.value,
     )
     val kind: StateFlow<FeedKind> = _kind.asStateFlow()
 

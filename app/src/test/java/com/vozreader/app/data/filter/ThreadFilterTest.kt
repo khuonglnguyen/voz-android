@@ -35,6 +35,26 @@ class ThreadFilterTest {
     }
 
     @Test
+    fun anThreadTrongBoxBiAn() {
+        val f = ThreadFilter(hiddenForums = listOf("17"))
+        assertTrue(f.hides(thread("x", forumUrl = "https://voz.vn/f/chuyen-tro.17/")))
+        assertFalse(f.hides(thread("x", forumUrl = "https://voz.vn/f/diem-bao.33/")))
+        // Danh sách trong box không ghi tên box.
+        assertFalse(f.hides(thread("x")))
+        assertEquals(1, f.apply(listOf(thread("a"), thread("b", forumUrl = "/f/17/"))).hiddenCount)
+    }
+
+    @Test
+    fun ganNhanNguoiVaTuKhoaQuanTam() {
+        val i = ThreadInterest(followedUsers = listOf("abc"), followedWords = listOf("RTX", "điện thoại"))
+        assertEquals(InterestMatch(author = false, word = "rtx"), i.match(thread("Bán RTX-4090")))
+        assertEquals(InterestMatch(author = true, word = null), i.match(thread("Xin chào", author = "abc")))
+        assertEquals(InterestMatch(author = true, word = "điện thoại"), i.match(thread("Mua Điện  Thoại", author = "abc")))
+        assertEquals(null, i.match(thread("Dien thoai artx", author = "abcd")))
+        assertEquals(null, ThreadInterest().match(thread("RTX")))
+    }
+
+    @Test
     fun demSoBiAnVaPhanDuoi() {
         val list = listOf(thread("xe"), thread("a"), thread("xe"), thread("xe"))
         val r = ThreadFilter(blockedWords = listOf("xe")).apply(list)
@@ -62,9 +82,9 @@ class ThreadFilterTest {
         assertEquals(forumKey("/s/abc/"), forumKey("https://voz.vn/s/abc"))
     }
 
-    private fun thread(title: String, author: String = "ai") = ThreadSummary(
+    private fun thread(title: String, author: String = "ai", forumUrl: String? = null) = ThreadSummary(
         id = title, title = title, url = "", prefix = null, authorName = author, authorAvatar = null,
-        startTime = null, startTimestamp = null, forumName = null, forumUrl = null, replies = null, views = null,
+        startTime = null, startTimestamp = null, forumName = null, forumUrl = forumUrl, replies = null, views = null,
         lastPostTime = null, lastPostUser = null, lastPage = null, isSticky = false, isLocked = false,
         preview = null, upVotes = null, downVotes = null,
     )

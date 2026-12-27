@@ -1,5 +1,6 @@
 package com.vozreader.app.ui.feed
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -17,9 +18,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
@@ -30,8 +34,9 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.vozreader.app.VozApp
 import com.vozreader.app.data.filter.ThreadFilter
-import com.vozreader.app.data.local.HistoryEntity
+import com.vozreader.app.data.local.FeedStyle
 import com.vozreader.app.data.model.ThreadSummary
 import com.vozreader.app.data.repo.FeedKind
 import com.vozreader.app.ui.LocalNavigator
@@ -52,6 +57,9 @@ import com.vozreader.app.ui.components.readStateOf
 /** Từng này thread cuối danh sách đều bị lọc thì thôi tự tải thêm, để người dùng bấm. */
 private const val MAX_HIDDEN_TAIL = 60
 
+private const val PINNED_HINT =
+    "Mục này gom thread của các box bạn ghim. Vào tab Box, nhấn giữ một box để ghim."
+
 @Composable
 fun FeedTab(vm: FeedViewModel = viewModel { FeedViewModel(createSavedStateHandle()) }) {
     val kind by vm.kind.collectAsStateWithLifecycle()
@@ -62,17 +70,24 @@ fun FeedTab(vm: FeedViewModel = viewModel { FeedViewModel(createSavedStateHandle
     // Mỗi loại bảng tin giữ vị trí cuộn riêng. Dùng SaveableStateHolder (không phải remember)
     // để vị trí cuộn còn nguyên khi mở bài viết rồi back về, lúc đó màn chính đã rời composition.
     val kindStates = rememberSaveableStateHolder()
+    // Hàng nút thì chung một vị trí cuộn cho mọi mục, để nút vừa bấm không chạy khỏi màn hình. Mở app ở mục nằm
+    // cuối hàng thì cuộn sẵn tới cuối (ScrollState tự giới hạn lại theo chiều rộng thật).
+    val buttonsScroll = rememberScrollState(if (kind.ordinal > FeedKind.entries.size / 2) Int.MAX_VALUE else 0)
+    val pinnedFeed = kind == FeedKind.PINNED
+    val pinnedIds by vm.pinnedIds.collectAsStateWithLifecycle()
+    LaunchedEffect(pinnedFeed, pinnedIds) {
+        if (pinnedFeed) pinnedIds?.let(vm::syncPinned)
+    }
     kindStates.SaveableStateProvider(kind) {
         val listState = rememberLazyListState()
         ScrollToTopEffect(listState)
         ThreadFeed(
             list = vm.list(kind),
             listState = listState,
-            savedIds = vm.savedIds.collectAsStateWithLifecycle().value,
-            history = vm.history.collectAsStateWithLifecycle().value,
-            filter = vm.threadFilter.collectAsStateWithLifecycle().value,
-            onToggleSave = vm::toggleSave,
-            onOpened = vm::markOpened,
+            vm = vm,
+            filter = (if (pinnedFeed) vm.threadFilter else vm.feedFilter).collectAsStateWithLifecycle().value,
+            forumAction = if (pinnedFeed) vm::unpinAction else ::hideAction,
+            emptyText = if (pinnedFeed && pinnedIds.isNullOrEmpty()) PINNED_HINT else "Chưa có chủ đề nào",
             onRefresh = {
                 vm.list(kind).refresh()
                 vm.checkSaved(force = true)
@@ -80,7 +95,7 @@ fun FeedTab(vm: FeedViewModel = viewModel { FeedViewModel(createSavedStateHandle
             // Chung một item với hàng nút: kiểm tra xong thì nhóm này nở ra ngay dưới nút, không bị khuất phía trên.
             header = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    KindButtons(kind, vm::select)
+                    KindButtons(kind, buttonsScroll, vm::select)
                     if (savedNews.isNotEmpty()) {
                         SavedNewsSection(savedNews) { news ->
                             vm.markOpened(news.thread)
@@ -94,36 +109,43 @@ fun FeedTab(vm: FeedViewModel = viewModel { FeedViewModel(createSavedStateHandle
 }
 
 @Composable
-private fun KindButtons(selected: FeedKind, onSelect: (FeedKind) -> Unit) {
+private fun KindButtons(selected: FeedKind, scroll: ScrollState, onSelect: (FeedKind) -> Unit) {
     ConnectedButtons(
         options = FeedKind.entries,
         selected = selected,
         label = { it.label },
         onSelect = onSelect,
-        modifier = Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = ScreenMargin),
+        modifier = Modifier.horizontalScroll(scroll).padding(horizontal = ScreenMargin),
     )
 }
 
 /**
  * Danh sách thread dạng card, có kéo để làm mới và cuộn vô tận. Dùng lại cho màn box.
+ * [vm]: danh sách đã lưu, lịch sử đọc, và các thao tác trong menu nhấn giữ.
  * [bottomInset]: phần đáy bị thanh điều hướng của hệ thống che, để danh sách chạy xuống tận mép màn hình.
  */
 @Composable
 fun ThreadFeed(
     list: PagedList<ThreadSummary>,
-    savedIds: Set<String>,
-    history: Map<String, HistoryEntity>,
+    vm: BookmarkAwareViewModel,
     filter: ThreadFilter,
-    onToggleSave: (ThreadSummary) -> Unit,
-    onOpened: (ThreadSummary) -> Unit,
+    forumAction: (ThreadSummary) -> ForumAction?,
     listState: LazyListState = rememberLazyListState(),
     showForum: Boolean = true,
     bottomInset: Dp = 0.dp,
+    emptyText: String = "Chưa có chủ đề nào",
     onRefresh: () -> Unit = list::refresh,
     header: (@Composable () -> Unit)? = null,
 ) {
     val navigator = LocalNavigator.current
     val state by list.state.collectAsStateWithLifecycle()
+    val savedIds by vm.savedIds.collectAsStateWithLifecycle()
+    val history by vm.history.collectAsStateWithLifecycle()
+    val interest by vm.interest.collectAsStateWithLifecycle()
+    val compact = VozApp.instance.settings.feedStyle.flow.collectAsStateWithLifecycle().value == FeedStyle.COMPACT
+    var actionThread by remember { mutableStateOf<ThreadSummary?>(null) }
+    // Tiêu đề thread đang chọn từ khoá, và là để quan tâm (true) hay để chặn.
+    var pickWord by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
     val shown = remember(state.items, filter) { filter.apply(state.items) }
     val pausedByFilter = shown.hiddenTail >= MAX_HIDDEN_TAIL
     InfiniteScrollEffect(listState) { if (!pausedByFilter) list.loadMore() }
@@ -135,41 +157,48 @@ fun ThreadFeed(
         LazyColumn(
             state = listState,
             contentPadding = PaddingValues(bottom = 16.dp + bottomInset),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 8.dp),
             modifier = Modifier.fillMaxSize(),
             cacheWindow = ListCacheWindow,
         ) {
             if (header != null) item(key = "header", contentType = "header") { header() }
             when {
-                state.isInitialLoading -> items(4, key = { "skeleton-$it" }, contentType = { "skeleton" }) {
-                    ThreadCardSkeleton()
+                state.isInitialLoading -> items(
+                    if (compact) 8 else 4,
+                    key = { "skeleton-$it" },
+                    contentType = { "skeleton" },
+                ) {
+                    ThreadCardSkeleton(compact)
                 }
                 state.items.isEmpty() && state.error != null -> item {
                     ErrorView(state.error!!, onRetry = list::retry, modifier = Modifier.padding(top = 60.dp))
                 }
                 state.items.isEmpty() && state.page > 0 -> item {
                     Text(
-                        "Chưa có chủ đề nào",
+                        emptyText,
                         modifier = Modifier.padding(32.dp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
-            items(shown.threads, key = { it.id }, contentType = { "thread" }) { thread ->
+            items(shown.threads, key = { it.id }, contentType = { if (compact) "thread-compact" else "thread" }) { thread ->
                 val h = history[thread.id]
                 val readState = remember(thread, h) { readStateOf(thread, h) }
                 ThreadCard(
                     thread = thread,
+                    compact = compact,
+                    interest = remember(thread, interest) { interest.match(thread) },
+                    onLongPress = { actionThread = thread },
                     isSaved = thread.id in savedIds,
                     readState = readState,
                     onOpen = {
-                        onOpened(thread)
+                        vm.markOpened(thread)
                         navigator.openThread(thread.url, resume = true)
                     },
                     onOpenForum = if (showForum && thread.forumUrl != null) {
                         { navigator.openForum(thread.forumUrl, thread.forumName.orEmpty()) }
                     } else null,
-                    onToggleSave = { onToggleSave(thread) },
+                    onToggleSave = { vm.toggleSave(thread) },
                     onShare = { navigator.share(thread.title, thread.url) },
                     modifier = Modifier.padding(horizontal = ScreenMargin),
                 )
@@ -202,5 +231,25 @@ fun ThreadFeed(
             }
         }
         ScrollFab(listState, Modifier.align(Alignment.BottomEnd).padding(bottom = bottomInset).padding(16.dp))
+    }
+
+    actionThread?.let { thread ->
+        ThreadActionsSheet(
+            thread = thread,
+            vm = vm,
+            isSaved = thread.id in savedIds,
+            isFollowed = interest.follows(thread.authorName),
+            forumAction = remember(thread) { forumAction(thread) },
+            onPickWord = { follow -> pickWord = thread.title to follow },
+            onDismiss = { actionThread = null },
+        )
+    }
+    pickWord?.let { (title, follow) ->
+        PickWordDialog(
+            title = title,
+            follow = follow,
+            onConfirm = if (follow) vm::followWord else vm::blockWord,
+            onDismiss = { pickWord = null },
+        )
     }
 }

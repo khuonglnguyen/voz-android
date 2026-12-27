@@ -73,8 +73,6 @@ fun ForumScreen(url: String, initialTitle: String) {
     val navigator = LocalNavigator.current
     val vm: ForumViewModel = viewModel(key = url) { ForumViewModel(url, initialTitle) }
     val title by vm.title.collectAsStateWithLifecycle()
-    val saved by vm.savedIds.collectAsStateWithLifecycle()
-    val history by vm.history.collectAsStateWithLifecycle()
     val filter by vm.threadFilter.collectAsStateWithLifecycle()
     val pinned by vm.isPinned.collectAsStateWithLifecycle()
     // Cuộn xuống thì thanh tiêu đề trượt đi cho rộng chỗ đọc, cuộn lên một chút là hiện lại.
@@ -123,11 +121,10 @@ fun ForumScreen(url: String, initialTitle: String) {
             CompositionLocalProvider(LocalExpandTopBar provides { scrollBehavior.state.heightOffset = 0f }) {
                 ThreadFeed(
                     list = vm.list,
-                    savedIds = saved,
-                    history = history,
+                    vm = vm,
                     filter = filter,
-                    onToggleSave = vm::toggleSave,
-                    onOpened = vm::markOpened,
+                    // Đang ở trong chính box này nên không có gì để ẩn.
+                    forumAction = { null },
                     showForum = false,
                     bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
                 )

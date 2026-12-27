@@ -78,9 +78,9 @@ private fun Bone(
 private fun Line(progress: State<Float>, fraction: Float, height: Dp = 12.dp) =
     Bone(progress, Modifier.fillMaxWidth(fraction).height(height))
 
-/** Khung của một card thread trong bảng tin / box. */
+/** Khung của một card thread trong bảng tin / box. [compact]: kiểu gọn, không có avatar và ảnh. */
 @Composable
-fun ThreadCardSkeleton() {
+fun ThreadCardSkeleton(compact: Boolean = false) {
     val p = shimmerProgress()
     Surface(
         color = MaterialTheme.colorScheme.card,
@@ -88,6 +88,12 @@ fun ThreadCardSkeleton() {
         modifier = Modifier.padding(horizontal = ScreenMargin),
     ) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
+            if (compact) {
+                Line(p, 0.9f, 14.dp)
+                Spacer(Modifier.size(10.dp))
+                Line(p, 0.5f, 10.dp)
+                return@Column
+            }
             AuthorRow(p)
             Spacer(Modifier.size(14.dp))
             Line(p, 0.95f, 14.dp)

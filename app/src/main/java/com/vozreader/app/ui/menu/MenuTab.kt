@@ -1,6 +1,7 @@
 package com.vozreader.app.ui.menu
 
 import android.widget.Toast
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -20,6 +21,9 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CleaningServices
 import androidx.compose.material.icons.outlined.FilterList
+import androidx.compose.material.icons.outlined.Groups
+import androidx.compose.material.icons.outlined.PersonAdd
+import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Icon
@@ -53,11 +57,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.SingletonImageLoader
 import com.vozreader.app.BuildConfig
 import com.vozreader.app.VozApp
+import com.vozreader.app.data.local.FeedStyle
 import com.vozreader.app.data.local.PagingMode
 import com.vozreader.app.data.local.ReadingFont
 import com.vozreader.app.data.local.ThemeMode
 import com.vozreader.app.data.net.VOZ_BASE
 import com.vozreader.app.data.net.VozClient
+import com.vozreader.app.data.repo.FeedKind
 import com.vozreader.app.data.update.UpdateState
 import com.vozreader.app.ui.LocalNavigator
 import com.vozreader.app.ui.components.ConnectedButtons
@@ -72,6 +78,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
+
+/** Danh sách đang mở để sửa. */
+private enum class MenuDialog { FOLLOWED_WORDS, FOLLOWED_USERS, BLOCKED_WORDS, HIDDEN_USERS, HIDDEN_FORUMS }
 
 @Composable
 fun MenuTab() {
@@ -93,8 +102,12 @@ fun MenuTab() {
     val repo = VozApp.instance.repository
     val hiddenUsers by remember(repo) { repo.hiddenUsers() }.collectAsStateWithLifecycle(emptyList())
     val blockedWords by remember(repo) { repo.blockedWords() }.collectAsStateWithLifecycle(emptyList())
-    var showWords by rememberSaveable { mutableStateOf(false) }
-    var showHidden by rememberSaveable { mutableStateOf(false) }
+    val hiddenForums by remember(repo) { repo.hiddenForums() }.collectAsStateWithLifecycle(emptyList())
+    val followedUsers by remember(repo) { repo.followedUsers() }.collectAsStateWithLifecycle(emptyList())
+    val followedWords by remember(repo) { repo.followedWords() }.collectAsStateWithLifecycle(emptyList())
+    var dialog by rememberSaveable { mutableStateOf<MenuDialog?>(null) }
+    val startFeed by settings.startFeed.flow.collectAsStateWithLifecycle()
+    val feedStyle by settings.feedStyle.flow.collectAsStateWithLifecycle()
     val aiConfig by VozApp.instance.aiSettings.flow.collectAsStateWithLifecycle()
     var showAi by rememberSaveable { mutableStateOf(false) }
     val updater = VozApp.instance.updater
@@ -132,6 +145,44 @@ fun MenuTab() {
                 "Áp dụng khi đang ở chế độ tối, đỡ tốn pin",
                 amoled,
             ) { settings.amoled.set(it) }
+        }
+
+        GroupLabel("Bảng tin")
+        Group {
+            Panel(0, 2) {
+                Text("Mở app vào mục", style = MaterialTheme.typography.bodyLarge)
+                ConnectedButtons(
+                    options = FeedKind.entries,
+                    selected = startFeed,
+                    label = { it.label },
+                    onSelect = { settings.startFeed.set(it) },
+                    modifier = Modifier.padding(vertical = 8.dp).horizontalScroll(rememberScrollState()),
+                    container = MaterialTheme.colorScheme.surfaceContainerHighest,
+                )
+                Text(
+                    if (startFeed == FeedKind.PINNED) "Gom thread của các box đã ghim. Áp dụng từ lần mở app sau"
+                    else "Áp dụng từ lần mở app sau",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Panel(1, 2) {
+                Text("Kiểu hiện thread", style = MaterialTheme.typography.bodyLarge)
+                ConnectedButtons(
+                    options = FeedStyle.entries,
+                    selected = feedStyle,
+                    label = { it.label },
+                    onSelect = { settings.feedStyle.set(it) },
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                    fill = true,
+                    container = MaterialTheme.colorScheme.surfaceContainerHighest,
+                )
+                Text(
+                    feedStyle.description,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
 
         GroupLabel("Đọc bài")
@@ -219,20 +270,42 @@ fun MenuTab() {
             ) { settings.dataSaver.set(it) }
         }
 
-        GroupLabel("Bộ lọc")
+        GroupLabel("Đang theo dõi")
         Group {
             GroupItem(
                 0, 2,
-                onClick = { showWords = true },
+                onClick = { dialog = MenuDialog.FOLLOWED_WORDS },
+                leading = { Icon(Icons.Outlined.StarBorder, null) },
+                supporting = { Text(if (followedWords.isEmpty()) "Chưa có từ nào" else "${followedWords.size} từ khoá") },
+            ) { Text("Từ khoá quan tâm") }
+            GroupItem(
+                1, 2,
+                onClick = { dialog = MenuDialog.FOLLOWED_USERS },
+                leading = { Icon(Icons.Outlined.PersonAdd, null) },
+                supporting = { Text(if (followedUsers.isEmpty()) "Chưa theo dõi ai" else "${followedUsers.size} người") },
+            ) { Text("Người đang theo dõi") }
+        }
+
+        GroupLabel("Bộ lọc")
+        Group {
+            GroupItem(
+                0, 3,
+                onClick = { dialog = MenuDialog.BLOCKED_WORDS },
                 leading = { Icon(Icons.Outlined.FilterList, null) },
                 supporting = { Text(if (blockedWords.isEmpty()) "Chưa chặn từ nào" else "${blockedWords.size} từ khoá") },
             ) { Text("Từ khoá đã chặn") }
             GroupItem(
-                1, 2,
-                onClick = { showHidden = true },
+                1, 3,
+                onClick = { dialog = MenuDialog.HIDDEN_USERS },
                 leading = { Icon(Icons.Outlined.VisibilityOff, null) },
                 supporting = { Text(if (hiddenUsers.isEmpty()) "Chưa ẩn ai" else "${hiddenUsers.size} người") },
             ) { Text("Người dùng đã ẩn") }
+            GroupItem(
+                2, 3,
+                onClick = { dialog = MenuDialog.HIDDEN_FORUMS },
+                leading = { Icon(Icons.Outlined.Groups, null) },
+                supporting = { Text(if (hiddenForums.isEmpty()) "Chưa ẩn box nào" else "${hiddenForums.size} box") },
+            ) { Text("Box đã ẩn khỏi Bảng tin") }
         }
 
         GroupLabel("Tóm tắt thread bằng AI")
@@ -294,17 +367,55 @@ fun MenuTab() {
         )
     }
 
-    if (showWords) {
-        BlockedWordsDialog(
-            blockedWords,
+    if (showAi) AiSettingsDialog(onDismiss = { showAi = false })
+    val close = { dialog = null }
+    when (dialog) {
+        MenuDialog.FOLLOWED_WORDS -> WordsDialog(
+            title = "Từ khoá quan tâm",
+            description = "Thread có từ này trong tiêu đề được gắn nhãn ở bảng tin và box. Khớp nguyên từ, phân biệt dấu.",
+            removeLabel = "Bỏ",
+            words = followedWords,
+            onAdd = repo::followWord,
+            onRemove = repo::unfollowWord,
+            onDismiss = close,
+        )
+        MenuDialog.BLOCKED_WORDS -> WordsDialog(
+            title = "Từ khoá đã chặn",
+            description = "Thread có từ này trong tiêu đề sẽ không hiện ở bảng tin và box. Khớp nguyên từ, phân biệt dấu.",
+            removeLabel = "Bỏ chặn",
+            words = blockedWords,
             onAdd = repo::blockWord,
             onRemove = repo::unblockWord,
-            onDismiss = { showWords = false },
+            onDismiss = close,
         )
-    }
-    if (showAi) AiSettingsDialog(onDismiss = { showAi = false })
-    if (showHidden) {
-        HiddenUsersDialog(hiddenUsers, onUnhide = repo::unhideUser, onDismiss = { showHidden = false })
+        MenuDialog.FOLLOWED_USERS -> NamesDialog(
+            title = "Người đang theo dõi",
+            names = followedUsers.map { it to it },
+            emptyText = "Chưa theo dõi ai. Nhấn giữ một thread hoặc bài viết rồi chọn \"Theo dõi…\". " +
+                "Thread họ lập và bài họ viết sẽ được gắn nhãn.",
+            removeLabel = "Bỏ",
+            onRemove = repo::unfollowUser,
+            onDismiss = close,
+        )
+        MenuDialog.HIDDEN_USERS -> NamesDialog(
+            title = "Người dùng đã ẩn",
+            names = hiddenUsers.map { it to it },
+            emptyText = "Chưa ẩn ai. Nhấn giữ một thread hoặc bài viết rồi chọn \"Ẩn bài của…\" để ẩn. " +
+                "Thread họ lập cũng không hiện ở bảng tin và box.",
+            removeLabel = "Bỏ ẩn",
+            onRemove = repo::unhideUser,
+            onDismiss = close,
+        )
+        MenuDialog.HIDDEN_FORUMS -> NamesDialog(
+            title = "Box đã ẩn khỏi Bảng tin",
+            names = hiddenForums.map { it.id to it.title },
+            emptyText = "Chưa ẩn box nào. Nhấn giữ một thread ở Bảng tin rồi chọn \"Ẩn box…\" để ẩn. " +
+                "Box đã ẩn vẫn mở được trong tab Box.",
+            removeLabel = "Bỏ ẩn",
+            onRemove = repo::unhideForum,
+            onDismiss = close,
+        )
+        null -> Unit
     }
 }
 

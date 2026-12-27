@@ -6,7 +6,10 @@
 
 ## Tính năng
 
-- **Bảng tin**: Nổi bật / Thịnh hành / Mới (lấy từ `/feeds/*`, có ảnh và đoạn xem trước, lượt Ưng/Gạch) và Bài mới (`/whats-new/posts`). Cuộn vô tận, kéo để làm mới.
+- **Bảng tin**: Nổi bật / Thịnh hành / Mới (lấy từ `/feeds/*`, có ảnh và đoạn xem trước, lượt Ưng/Gạch) và Bài mới (`/whats-new/posts`). Cuộn vô tận, kéo để làm mới. Chọn được mục hiện ra khi mở app và kiểu hiện thread (thẻ lớn / gọn) trong Menu > Bảng tin.
+- **Của bạn**: mục gộp thread của các box đã ghim, thread vừa có trả lời đứng trước. Mỗi lượt tải tối đa 5 box, ghim nhiều hơn thì cuộn xuống sẽ tới các box còn lại.
+- **Theo dõi**: thread có từ khoá quan tâm trong tiêu đề, hoặc do người đang theo dõi lập, được gắn nhãn; trong thread, bài của người đó cũng có nhãn. Chỉ lưu trên máy, không gửi thông báo. Quản lý trong Menu > Đang theo dõi.
+- **Nhấn giữ thread** ở bảng tin và box: lưu, chia sẻ, theo dõi hoặc ẩn người đăng, quan tâm hoặc chặn từ khoá, ẩn box khỏi Bảng tin.
 - **Box**: danh sách chuyên mục → danh sách thread của từng box. Nhấn giữ một box (hoặc bấm nút ghim trong box) để ghim lên đầu.
 - **Đọc thread**: mỗi bài là một card với avatar, quote thu gọn được, spoiler, code, smilie inline, video YouTube, link preview, cảm xúc. Thanh chuyển trang (đầu/trước/sau/cuối, nhảy tới trang). Bấm vào quote để nhảy tới bài gốc.
 - **Xem ảnh toàn màn hình**: vuốt giữa các ảnh của trang, chụm hoặc nhấp đúp để phóng to, lưu ảnh gốc về máy (`Pictures/Voz Reader`).
@@ -16,9 +19,10 @@
 - **Xem trả lời**: cuối bài có nút "N trả lời" mở danh sách các bài trích dẫn bài đó (tính trong các trang đang hiện).
 - **Ẩn người dùng**: bài của người bị ẩn thu lại thành một dòng, chạm để xem; thread họ lập không hiện ở bảng tin và box. Quản lý trong Menu > Người dùng đã ẩn.
 - **Chặn từ khoá**: thread có từ bị chặn trong tiêu đề không hiện ở bảng tin và box (khớp nguyên từ, phân biệt dấu). Quản lý trong Menu > Từ khoá đã chặn.
+- **Ẩn box khỏi Bảng tin**: thread của box bị ẩn không hiện ở các bảng tin chung; mở thẳng box hoặc ghim vào mục Của bạn thì vẫn xem được. Quản lý trong Menu > Box đã ẩn khỏi Bảng tin.
 - **Tóm tắt thread bằng AI** (mở thread > ⋮ > Tóm tắt bằng AI): dùng được ngay, không cần API key, nhờ model miễn phí của Kilo Gateway (có giới hạn lượt theo IP, nội dung gửi lên có thể bị lưu lại để cải thiện AI). Muốn nhanh và ổn định hơn thì vào Menu chọn Gemini, DeepSeek, OpenRouter hoặc Groq rồi nhập key của bạn. Mức độ tóm tắt chỉnh được: Nhanh (3 trang), Vừa (5), Kỹ (10), Cả thread (tối đa 30); thread dài hơn thì đọc trang đầu và các trang cuối. Nội dung bài (không kèm tên người viết) được gửi thẳng tới nhà cung cấp đã chọn; key chỉ lưu trên máy.
 - **Tìm trong Đã lưu và Lịch sử**: tìm ngay trên máy theo tiêu đề, box, người đăng; gõ không dấu cũng ra.
-- **Nhấn giữ bài viết**: sao chép nội dung, chọn một phần văn bản, sao chép/chia sẻ link bài, ẩn người viết, xem trang cá nhân.
+- **Nhấn giữ bài viết**: sao chép nội dung, chọn một phần văn bản, sao chép/chia sẻ link bài, theo dõi hoặc ẩn người viết, xem trang cá nhân.
 - Thanh tiêu đề và thanh chuyển trang nổi tự ẩn khi cuộn, nút nổi lên đầu / xuống cuối, khung xương (skeleton) khi đang tải.
 - **Tìm kiếm**: voz bật Cloudflare cho trang tìm kiếm, app mở WebView để xác minh một lần, sau đó chép cookie về cho phần tải trang. Nếu voz không cho khách tìm, có nút "Tìm bằng Google". Nhớ 20 từ khoá tìm gần nhất.
 - **Màu theo hình nền** (Material You), theo hệ thống / sáng / tối / Sepia, nền đen AMOLED, chỉnh cỡ chữ, xoá bộ nhớ đệm.

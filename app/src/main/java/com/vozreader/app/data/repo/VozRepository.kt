@@ -2,11 +2,17 @@ package com.vozreader.app.data.repo
 
 import android.os.SystemClock
 import com.vozreader.app.data.filter.ThreadFilter
+import com.vozreader.app.data.filter.ThreadInterest
 import com.vozreader.app.data.filter.normalizeText
 import com.vozreader.app.data.local.BlockedWordDao
 import com.vozreader.app.data.local.BlockedWordEntity
 import com.vozreader.app.data.local.BookmarkDao
 import com.vozreader.app.data.local.BookmarkEntity
+import com.vozreader.app.data.local.FollowedUserEntity
+import com.vozreader.app.data.local.FollowedWordEntity
+import com.vozreader.app.data.local.FollowingDao
+import com.vozreader.app.data.local.HiddenForumDao
+import com.vozreader.app.data.local.HiddenForumEntity
 import com.vozreader.app.data.local.HiddenUserDao
 import com.vozreader.app.data.local.HiddenUserEntity
 import com.vozreader.app.data.local.HistoryDao
@@ -32,14 +38,19 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.net.URLEncoder
 
-/** Các loại bảng tin có sẵn trên voz.vn. */
-enum class FeedKind(val label: String, val path: String) {
+/**
+ * Các mục của Bảng tin. [path] null: không có sẵn trên voz.vn mà app tự gộp (xem [PinnedFeed]).
+ * Tên hằng được lưu trong Settings, đừng đổi.
+ */
+enum class FeedKind(val label: String, val path: String?) {
+    PINNED("Của bạn", null),
     HOT("Nổi bật", "/feeds/hot"),
     TRENDING("Thịnh hành", "/feeds/trending"),
     NEW("Mới", "/feeds/new"),
@@ -59,16 +70,19 @@ class VozRepository(
     private val pinnedForumDao: PinnedForumDao,
     private val blockedWordDao: BlockedWordDao,
     private val searchHistoryDao: SearchHistoryDao,
+    private val followingDao: FollowingDao,
+    private val hiddenForumDao: HiddenForumDao,
 ) {
     private val threadPages = ThreadPageCache(SystemClock::elapsedRealtime)
 
     suspend fun forums(): List<ForumCategory> = parse(VozClient.fetch("/")) { VozParser.parseForums(it) }
 
     suspend fun feed(kind: FeedKind, page: Int): ThreadListPage {
+        val path = requireNotNull(kind.path) { "$kind không có trang trên voz" }
         val url = when {
-            page <= 1 -> kind.path
-            kind == FeedKind.LATEST -> "${kind.path}page-$page"
-            else -> "${kind.path}?page=$page"
+            page <= 1 -> path
+            kind == FeedKind.LATEST -> "${path}page-$page"
+            else -> "$path?page=$page"
         }
         return parse(VozClient.fetch(url)) { VozParser.parseThreadList(it) }
     }
@@ -78,6 +92,9 @@ class VozRepository(
         val url = if (page <= 1) base else "${base}page-$page"
         return parse(VozClient.fetch(url)) { VozParser.parseThreadList(it) }
     }
+
+    /** Bảng tin gộp các box đã ghim. Mỗi danh sách giữ một cái riêng vì nó nhớ đang tải tới đâu. */
+    fun pinnedFeed() = PinnedFeed({ pinnedForums().first() }, ::forum)
 
     /**
      * [page] = null: mở đúng URL (vd /goto/post?id=..., /t/x.1/post-2, /latest).
@@ -148,9 +165,50 @@ class VozRepository(
     }
     fun unblockWord(word: String) = write { blockedWordDao.delete(word) }
 
-    /** Bộ lọc cho bảng tin và box, gộp người bị ẩn và từ khoá bị chặn. */
+    // ---------- Box bị ẩn khỏi Bảng tin ----------
+
+    fun hiddenForums() = hiddenForumDao.observeAll()
+    fun hideForum(url: String, title: String) = write {
+        hiddenForumDao.upsert(HiddenForumEntity(forumKey(url), title, System.currentTimeMillis()))
+    }
+    fun unhideForum(id: String) = write { hiddenForumDao.delete(id) }
+
+    /** Bộ lọc cho box và mục "Của bạn": người bị ẩn và từ khoá bị chặn. */
     fun threadFilter(): Flow<ThreadFilter> =
-        combine(hiddenUsers().distinctUntilChanged(), blockedWords().distinctUntilChanged(), ::ThreadFilter)
+        combine(hiddenUsers().distinctUntilChanged(), blockedWords().distinctUntilChanged()) { users, words ->
+            ThreadFilter(users, words)
+        }
+
+    /** Bộ lọc cho các bảng tin chung của voz: thêm các box bị ẩn. */
+    fun feedFilter(): Flow<ThreadFilter> = combine(
+        hiddenUsers().distinctUntilChanged(),
+        blockedWords().distinctUntilChanged(),
+        hiddenForums().distinctUntilChanged(),
+    ) { users, words, forums -> ThreadFilter(users, words, forums.map { it.id }) }
+
+    // ---------- Người và từ khoá đang theo dõi ----------
+
+    fun followedUsers() = followingDao.observeUsers()
+    /** Theo dõi người đang bị ẩn thì bỏ ẩn luôn, không thì bài của họ vẫn không hiện. */
+    fun followUser(name: String) = write {
+        hiddenUserDao.delete(name)
+        followingDao.upsertUser(FollowedUserEntity(name, System.currentTimeMillis()))
+    }
+    fun unfollowUser(name: String) = write { followingDao.deleteUser(name) }
+
+    fun followedWords() = followingDao.observeWords()
+    /** Như [followUser]: từ đang bị chặn thì bỏ chặn. */
+    fun followWord(text: String) {
+        val word = normalizeText(text)
+        if (word.isNotEmpty()) write {
+            blockedWordDao.delete(word)
+            followingDao.upsertWord(FollowedWordEntity(word, System.currentTimeMillis()))
+        }
+    }
+    fun unfollowWord(word: String) = write { followingDao.deleteWord(word) }
+
+    fun threadInterest(): Flow<ThreadInterest> =
+        combine(followedUsers().distinctUntilChanged(), followedWords().distinctUntilChanged(), ::ThreadInterest)
 
     // ---------- Box đã ghim ----------
 

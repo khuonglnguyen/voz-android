@@ -2,6 +2,7 @@ package com.vozreader.app.data.local
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.vozreader.app.data.repo.FeedKind
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -22,6 +23,12 @@ enum class ReadingFont(val label: String) {
 enum class PagingMode(val label: String, val description: String) {
     SCROLL("Cuộn liên tục", "Cuộn tới cuối trang là tự tải và nối trang sau, không cần chuyển trang"),
     PAGES("Phân trang", "Đọc từng trang một, bấm hoặc vuốt ngang để chuyển trang"),
+}
+
+/** Cách hiện thread ở bảng tin và box. */
+enum class FeedStyle(val label: String, val description: String) {
+    CARDS("Thẻ lớn", "Có ảnh, đoạn xem trước và nút lưu, chia sẻ"),
+    COMPACT("Gọn", "Chỉ tiêu đề và số liệu, thấy nhiều thread hơn; nhấn giữ để lưu hoặc chia sẻ"),
 }
 
 class Settings(context: Context) {
@@ -73,6 +80,12 @@ class Settings(context: Context) {
 
     /** Màu lấy theo hình nền (Material You). Tắt thì dùng bảng màu xanh của app. */
     val dynamicColor = bool("dynamic_color", true)
+
+    // ---------- Bảng tin ----------
+
+    /** Mục của Bảng tin hiện ra khi mở app. */
+    val startFeed = enum("start_feed", FeedKind.HOT)
+    val feedStyle = enum("feed_style", FeedStyle.CARDS)
 
     // ---------- Đọc bài ----------
 

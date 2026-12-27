@@ -2,6 +2,7 @@ package com.vozreader.app.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -42,6 +43,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.vozreader.app.data.filter.InterestMatch
 import com.vozreader.app.data.local.HistoryEntity
 import com.vozreader.app.data.local.exactCount
 import com.vozreader.app.data.model.ThreadSummary
@@ -69,7 +71,7 @@ fun readStateOf(thread: ThreadSummary, h: HistoryEntity?): ReadState {
     return if (pages > h.totalPages) ReadState.HasNew(null) else ReadState.Read
 }
 
-/** Card của một thread trong bảng tin / box. */
+/** Card của một thread trong bảng tin / box. [compact]: chỉ tiêu đề và số liệu, lưu/chia sẻ nằm trong menu nhấn giữ. */
 @Composable
 fun ThreadCard(
     thread: ThreadSummary,
@@ -80,10 +82,26 @@ fun ThreadCard(
     onShare: () -> Unit,
     modifier: Modifier = Modifier,
     readState: ReadState = ReadState.Unread,
+    interest: InterestMatch? = null,
+    compact: Boolean = false,
+    onLongPress: () -> Unit,
 ) {
     // Thread đã đọc và không có gì mới thì làm mờ tiêu đề, như link đã bấm.
     val dimmed = readState == ReadState.Read
-    Surface(onClick = onOpen, color = MaterialTheme.colorScheme.card, shape = CardShape, modifier = modifier) {
+    val news = readState as? ReadState.HasNew
+    Surface(
+        color = MaterialTheme.colorScheme.card,
+        shape = CardShape,
+        modifier = modifier.clip(CardShape).combinedClickable(
+            onLongClickLabel = "Thao tác với thread",
+            onLongClick = onLongPress,
+            onClick = onOpen,
+        ),
+    ) {
+        if (compact) {
+            CompactContent(thread, isSaved, dimmed, news, interest)
+            return@Surface
+        }
         Column(Modifier.fillMaxWidth().padding(top = 14.dp)) {
             CardHeader(thread, onOpenForum)
             Spacer(Modifier.size(10.dp))
@@ -91,7 +109,8 @@ fun ThreadCard(
                 thread,
                 Modifier.padding(horizontal = 16.dp),
                 dimmed = dimmed,
-                news = readState as? ReadState.HasNew,
+                news = news,
+                interest = interest,
             )
             thread.preview?.let { p ->
                 if (!p.isLink && !p.text.isNullOrBlank()) {
@@ -112,6 +131,35 @@ fun ThreadCard(
                 }
             }
             CardActions(thread, isSaved, onToggleSave, onShare)
+        }
+    }
+}
+
+/** Nội dung card kiểu gọn: nhãn và tiêu đề, dưới là người lập, box, thời gian và số liệu. */
+@Composable
+private fun CompactContent(
+    thread: ThreadSummary,
+    isSaved: Boolean,
+    dimmed: Boolean,
+    news: ReadState.HasNew?,
+    interest: InterestMatch?,
+) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+        ThreadTitle(thread, Modifier, dimmed = dimmed, news = news, interest = interest)
+        Text(
+            listOfNotNull(thread.authorName, thread.forumName).joinToString(" · "),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 4.dp, bottom = 2.dp),
+        )
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            StatusLine(thread, Modifier.weight(1f))
+            thread.replies?.let { Stat(Icons.Outlined.ChatBubbleOutline, it, "$it bình luận") }
+            if (isSaved) {
+                Icon(Icons.Filled.Bookmark, "Đã lưu", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+            }
         }
     }
 }
@@ -149,32 +197,44 @@ private fun CardHeader(thread: ThreadSummary, onOpenForum: (() -> Unit)?) {
                     )
                 }
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (thread.isSticky) {
-                    Icon(Icons.Filled.PushPin, "Ghim", Modifier.size(12.dp), tint = MaterialTheme.colorScheme.primary)
-                    Spacer(Modifier.width(4.dp))
-                }
-                if (thread.isLocked) {
-                    Icon(Icons.Filled.Lock, "Khoá", Modifier.size(12.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(Modifier.width(4.dp))
-                }
-                Text(
-                    listOfNotNull(thread.startTime, thread.lastPostTime?.let { "trả lời $it" })
-                        .joinToString(" · "),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+            StatusLine(thread)
         }
     }
 }
 
+/** Dấu ghim, khoá và thời gian của thread. */
 @Composable
-private fun ThreadTitle(thread: ThreadSummary, modifier: Modifier, dimmed: Boolean, news: ReadState.HasNew?) {
+private fun StatusLine(thread: ThreadSummary, modifier: Modifier = Modifier) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        if (thread.isSticky) {
+            Icon(Icons.Filled.PushPin, "Ghim", Modifier.size(12.dp), tint = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.width(4.dp))
+        }
+        if (thread.isLocked) {
+            Icon(Icons.Filled.Lock, "Khoá", Modifier.size(12.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.width(4.dp))
+        }
+        Text(
+            listOfNotNull(thread.startTime, thread.lastPostTime?.let { "trả lời $it" })
+                .joinToString(" · "),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun ThreadTitle(
+    thread: ThreadSummary,
+    modifier: Modifier,
+    dimmed: Boolean,
+    news: ReadState.HasNew?,
+    interest: InterestMatch?,
+) {
     Column(modifier) {
-        if (thread.prefix != null || news != null) {
+        if (thread.prefix != null || news != null || interest != null) {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -187,6 +247,8 @@ private fun ThreadTitle(thread: ThreadSummary, modifier: Modifier, dimmed: Boole
                         MaterialTheme.colorScheme.onPrimary,
                     )
                 }
+                if (interest?.author == true) InterestTag("Đang theo dõi")
+                interest?.word?.let { InterestTag("Quan tâm: $it") }
                 if (thread.prefix != null) Tag(thread.prefix)
             }
         }
@@ -199,6 +261,11 @@ private fun ThreadTitle(thread: ThreadSummary, modifier: Modifier, dimmed: Boole
         )
     }
 }
+
+/** Nhãn của người, từ khoá đang theo dõi: màu riêng để không lẫn với prefix và số bài mới. */
+@Composable
+fun InterestTag(text: String) =
+    Tag(text, MaterialTheme.colorScheme.tertiary, MaterialTheme.colorScheme.onTertiary)
 
 /** Nhãn nhỏ bo tròn (prefix của thread, "Thớt", số bài mới). */
 @Composable

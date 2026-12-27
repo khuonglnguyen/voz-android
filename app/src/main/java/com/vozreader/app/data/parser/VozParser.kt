@@ -121,6 +121,7 @@ object VozParser {
             preview = preview,
             upVotes = item.selectFirst(".vozFeedVote--up")?.attr("data-count")?.toIntOrNull(),
             downVotes = item.selectFirst(".vozFeedVote--down")?.attr("data-count")?.toIntOrNull(),
+            lastPostTimestamp = latest?.selectFirst("time")?.attr("data-timestamp")?.toLongOrNull(),
         )
     }
 
