@@ -20,6 +20,8 @@ val FREE_ROUTES = listOf(
     AiRoute("flm", "https://flm.stonech.at/v1", "auto", maxTokens = 8_192),
     AiRoute("Reflection Beam", KILO_URL, "reflection/beam-contributor"),
     AiRoute("Glyph Cluster", KILO_URL, "stealth/glyph-cluster"),
+    AiRoute("Intellect-4", KILO_URL, "prime-intellect/intellect-4:free"),
+    AiRoute("Particle-1", KILO_URL, "particle-ai/particle-1:free"),
     // Kilo tự chọn model miễn phí đang chạy được: có lúc chen chữ lạ, nhưng không hỏng khi các model trên bị gỡ.
     AiRoute("Kilo Auto", KILO_URL, "kilo-auto/free"),
 )
