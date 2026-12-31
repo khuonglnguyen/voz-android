@@ -9,6 +9,7 @@ import com.vozreader.app.data.ai.summaryPages
 import com.vozreader.app.data.ai.summaryPrompt
 import com.vozreader.app.data.ai.threadDigest
 import com.vozreader.app.data.local.BookmarkEntity
+import com.vozreader.app.data.local.SummaryEntity
 import com.vozreader.app.data.model.Post
 import com.vozreader.app.data.model.ThreadPage
 import com.vozreader.app.data.net.CloudflareChallengeException
@@ -98,14 +99,7 @@ sealed interface QuoteState {
 sealed interface SummaryState {
     /** [step]: đang làm gì, để hiện cho người dùng. */
     data class Loading(val step: String) : SummaryState
-    data class Loaded(
-        val text: String,
-        val postCount: Int,
-        val pages: List<Int>,
-        val totalPages: Int,
-        val provider: String,
-        val model: String,
-    ) : SummaryState
+    data class Loaded(val item: SummaryEntity) : SummaryState
     data class Failed(val error: Throwable) : SummaryState
 }
 
@@ -168,8 +162,12 @@ class ThreadViewModel(
     val repliesOf: StateFlow<Post?> = _repliesOf.asStateFlow()
 
     private val _summary = MutableStateFlow<SummaryState?>(null)
-    /** Null khi chưa tóm tắt lần nào. Giữ lại tới khi rời thread để mở lại sheet không phải gọi AI lần nữa. */
+    /** Null khi chưa mở bản tóm tắt nào từ lúc vào thread. */
     val summary: StateFlow<SummaryState?> = _summary.asStateFlow()
+    /** Các bản tóm tắt đã lưu của thread này, mới nhất trước. */
+    val summaries: StateFlow<List<SummaryEntity>> = threadId
+        .flatMapLatest { id -> if (id == null) flowOf(emptyList()) else repo.summaries(id) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     private var summaryJob: Job? = null
 
     private var job: Job? = null
@@ -411,7 +409,32 @@ class ThreadViewModel(
         _quote.value = null
     }
 
-    /** Tóm tắt thread bằng AI đang chọn trong Menu. Trang nào đang hiện sẵn thì dùng luôn, còn lại mới tải. */
+    /** Mở bản tóm tắt: đang có sẵn thì giữ nguyên, không thì lấy bản mới nhất đã lưu, chưa có bản nào mới gọi AI. */
+    fun openSummary() {
+        if (_summary.value != null) return
+        _summary.value = SummaryState.Loading("Đang mở bản tóm tắt…")
+        summaryJob = viewModelScope.launch {
+            val saved = threadId.value?.let { repo.latestSummary(it) }
+            if (saved != null) _summary.value = SummaryState.Loaded(saved) else summarize()
+        }
+    }
+
+    /** Xem một bản đã lưu trước đó. */
+    fun showSummary(item: SummaryEntity) {
+        summaryJob?.cancel()
+        _summary.value = SummaryState.Loaded(item)
+    }
+
+    /** Xoá một bản rồi chuyển sang bản mới nhất còn lại; hết thì đóng (null). */
+    fun deleteSummary(item: SummaryEntity) {
+        repo.removeSummary(item)
+        _summary.value = summaries.value.firstOrNull { it.createdAt != item.createdAt }?.let(SummaryState::Loaded)
+    }
+
+    /**
+     * Tóm tắt thread bằng AI đang chọn trong Menu, xong thì tự lưu lại.
+     * Trang nào đang hiện sẵn thì dùng luôn, còn lại mới tải.
+     */
     fun summarize() {
         val s = _state.value
         val base = s.first ?: return
@@ -442,9 +465,19 @@ class ThreadViewModel(
                 val reply = app.aiClient.chat(config, summaryPrompt(config.level), digest.text) { name ->
                     _summary.value = SummaryState.Loading("$name đang tóm tắt ${digest.postCount} bài…")
                 }
-                SummaryState.Loaded(
-                    reply.text, digest.postCount, digest.pages, s.totalPages, reply.provider, reply.model,
+                val id = base.threadId ?: threadId.value
+                val item = SummaryEntity(
+                    threadId = id.orEmpty(),
+                    createdAt = System.currentTimeMillis(),
+                    text = reply.text,
+                    postCount = digest.postCount,
+                    pages = digest.pages.joinToString(","),
+                    totalPages = s.totalPages,
+                    provider = reply.provider,
+                    model = reply.model,
                 )
+                if (id != null) repo.saveSummary(item)
+                SummaryState.Loaded(item)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

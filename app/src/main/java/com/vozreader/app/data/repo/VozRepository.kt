@@ -21,6 +21,8 @@ import com.vozreader.app.data.local.PinnedForumDao
 import com.vozreader.app.data.local.PinnedForumEntity
 import com.vozreader.app.data.local.SearchHistoryDao
 import com.vozreader.app.data.local.SearchHistoryEntity
+import com.vozreader.app.data.local.SummaryDao
+import com.vozreader.app.data.local.SummaryEntity
 import com.vozreader.app.data.local.exactCount
 import com.vozreader.app.data.local.forumKey
 import com.vozreader.app.data.model.ForumCategory
@@ -72,6 +74,7 @@ class VozRepository(
     private val searchHistoryDao: SearchHistoryDao,
     private val followingDao: FollowingDao,
     private val hiddenForumDao: HiddenForumDao,
+    private val summaryDao: SummaryDao,
 ) {
     private val threadPages = ThreadPageCache(SystemClock::elapsedRealtime)
 
@@ -230,6 +233,18 @@ class VozRepository(
     fun removeSearch(keyword: String) = write { searchHistoryDao.delete(keyword) }
     fun clearSearchHistory() = write { searchHistoryDao.clear() }
 
+    // ---------- Bản tóm tắt bằng AI ----------
+
+    /** Các bản tóm tắt đã lưu của một thread, mới nhất trước. */
+    fun summaries(threadId: String) = summaryDao.observe(threadId)
+    suspend fun latestSummary(threadId: String): SummaryEntity? = writeLock.withLock { summaryDao.latest(threadId) }
+    fun saveSummary(item: SummaryEntity) = write {
+        summaryDao.upsert(item)
+        summaryDao.trimThread(item.threadId, SUMMARIES_PER_THREAD)
+        summaryDao.trim(SUMMARY_LIMIT)
+    }
+    fun removeSummary(item: SummaryEntity) = write { summaryDao.delete(item.threadId, item.createdAt) }
+
     // ---------- Lịch sử đọc ----------
 
     fun history() = historyDao.observeAll()
@@ -375,6 +390,8 @@ class VozRepository(
     companion object {
         private const val HISTORY_LIMIT = 500
         private const val SEARCH_LIMIT = 20
+        private const val SUMMARIES_PER_THREAD = 10
+        private const val SUMMARY_LIMIT = 300
         private val PAGE_SUFFIX = Regex("""page-\d+/?$""")
         private val THREAD_TAIL = Regex("""(page-\d+|post-\d+|latest|unread)/?$""")
 

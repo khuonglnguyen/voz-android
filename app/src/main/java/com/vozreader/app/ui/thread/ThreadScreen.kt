@@ -177,7 +177,7 @@ fun ThreadScreen(url: String, initialPage: Int?, resumeAt: ReadAnchor? = null, r
     var showSummary by rememberSaveable { mutableStateOf(false) }
     var showAiSettings by rememberSaveable { mutableStateOf(false) }
     val openSummary: () -> Unit = {
-        if (vm.summary.value == null) vm.summarize()
+        vm.openSummary()
         showSummary = true
     }
     val margin = LocalReadingStyle.current.margin
@@ -765,14 +765,18 @@ fun ThreadScreen(url: String, initialPage: Int?, resumeAt: ReadAnchor? = null, r
         )
     }
     if (showSummary) {
-        // App bị kill rồi mở lại thì bản tóm tắt đã mất: đóng sheet, không tự gọi AI lần nữa.
+        // Null khi app bị kill rồi mở lại (đóng sheet, không tự gọi AI lần nữa) hoặc vừa xoá bản cuối cùng.
         val current = summary
+        val savedSummaries by vm.summaries.collectAsStateWithLifecycle()
         if (current == null) LaunchedEffect(Unit) { showSummary = false }
         else SummarySheet(
             state = current,
+            history = savedSummaries,
             free = VozApp.instance.aiSettings.value.provider.keyUrl == null,
             textScale = textScale,
             onRetry = vm::summarize,
+            onSelect = vm::showSummary,
+            onDelete = vm::deleteSummary,
             onSettings = { showSummary = false; showAiSettings = true },
             onDismiss = { showSummary = false },
         )

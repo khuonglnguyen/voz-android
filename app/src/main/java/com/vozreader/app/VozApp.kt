@@ -46,7 +46,7 @@ class VozApp : Application(), SingletonImageLoader.Factory {
         val db = AppDatabase.create(this)
         repository = VozRepository(
             db.bookmarks(), db.history(), db.hiddenUsers(), db.pinnedForums(), db.blockedWords(), db.searchHistory(),
-            db.following(), db.hiddenForums(),
+            db.following(), db.hiddenForums(), db.summaries(),
         )
         updater = AppUpdater(this)
         imageSaver = ImageSaver(this)

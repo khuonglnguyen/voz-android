@@ -1,11 +1,13 @@
 package com.vozreader.app.data.ai
 
 import androidx.compose.ui.text.AnnotatedString
+import com.vozreader.app.data.local.SummaryEntity
 import com.vozreader.app.data.model.ContentBlock
 import com.vozreader.app.data.model.Post
 import com.vozreader.app.data.model.ThreadPage
 import com.vozreader.app.ui.thread.formatSummary
 import com.vozreader.app.ui.thread.pageRanges
+import com.vozreader.app.ui.thread.scope
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -217,6 +219,15 @@ class AiTest {
         assertTrue(FREE_ROUTES.all { it.baseUrl.startsWith("https://") })
         assertEquals(8_192, JSONObject(chatBody(AiProvider.KILO, "m", "s", "u", 8_192)).getInt("max_tokens"))
         assertFalse(JSONObject(chatBody(AiProvider.KILO, "m", "s", "u")).has("max_tokens"))
+    }
+
+    @Test
+    fun phamViCuaBanDaLuu() {
+        fun scope(pages: String, total: Int) = SummaryEntity("9", 0, "", 40, pages, total, "A", "m").scope()
+        assertEquals("40 bài", scope("1", 1))
+        assertEquals("40 bài trong 3 trang", scope("1,2,3", 3))
+        assertEquals("40 bài ở trang 1, 7–9 / 9", scope("1,7,8,9", 9))
+        assertEquals(emptyList<Int>(), SummaryEntity("9", 0, "", 0, "", 1, "A", "m").pageList)
     }
 
     @Test
