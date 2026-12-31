@@ -14,6 +14,7 @@ import com.vozreader.app.data.ai.AiClient
 import com.vozreader.app.data.ai.AiSettings
 import com.vozreader.app.data.local.AppDatabase
 import com.vozreader.app.data.local.Settings
+import com.vozreader.app.data.local.SummaryDatabase
 import com.vozreader.app.data.media.ImageSaver
 import com.vozreader.app.data.net.NetworkMonitor
 import com.vozreader.app.data.net.VozClient
@@ -46,7 +47,7 @@ class VozApp : Application(), SingletonImageLoader.Factory {
         val db = AppDatabase.create(this)
         repository = VozRepository(
             db.bookmarks(), db.history(), db.hiddenUsers(), db.pinnedForums(), db.blockedWords(), db.searchHistory(),
-            db.following(), db.hiddenForums(), db.summaries(),
+            db.following(), db.hiddenForums(), SummaryDatabase.create(this).summaries(),
         )
         updater = AppUpdater(this)
         imageSaver = ImageSaver(this)
