@@ -14,6 +14,7 @@ import okhttp3.Response
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
+import java.io.InterruptedIOException
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -21,11 +22,13 @@ import kotlin.coroutines.resumeWithException
 /** Lỗi khi gọi AI, đã viết thành câu cho người dùng đọc. */
 open class AiException(message: String, cause: Throwable? = null) : IOException(message, cause)
 
-/** Chưa tới được nhà cung cấp, nên đổi model cũng không khá hơn. */
-class AiNetworkException(message: String, cause: Throwable) : AiException(message, cause)
+/** Chưa tới được nhà cung cấp hoặc chờ quá lâu, nên đổi model cùng chỗ thường cũng không khá hơn. */
+class AiNetworkException(message: String, cause: Throwable) : AiException(message, cause) {
+    val timeout: Boolean get() = cause is InterruptedIOException
+}
 
-/** [model]: model đã viết câu trả lời, có thể là model dự phòng. */
-class AiReply(val text: String, val model: String)
+/** [provider] và [model]: bên đã viết câu trả lời; ở bản miễn phí thì mỗi lần có thể khác nhau. */
+class AiReply(val text: String, val provider: String, val model: String)
 
 /** Gọi API kiểu OpenAI (`/chat/completions`) của các [AiProvider]. */
 class AiClient {
@@ -39,45 +42,58 @@ class AiClient {
             .build()
     }
 
-    suspend fun chat(config: AiConfig, system: String, user: String): AiReply {
-        val fallback = config.provider.fallbackModel?.takeIf { it != config.model }
-        return try {
-            chatOnce(config, system, user)
-        } catch (e: AiException) {
-            if (fallback == null || e is AiNetworkException) throw e
-            chatOnce(config.copy(models = config.models + (config.provider to fallback)), system, user)
-        }
+    /** Bản miễn phí còn nhiều bên khác để thử, nên không chờ một bên lâu như khi dùng key. */
+    private val freeHttp by lazy {
+        http.newBuilder().readTimeout(60, TimeUnit.SECONDS).callTimeout(75, TimeUnit.SECONDS).build()
     }
+    private val rotation = FreeRotation()
 
-    private suspend fun chatOnce(config: AiConfig, system: String, user: String): AiReply {
-        val body = chatBody(config.provider, config.model, system, user)
-        val json = send(config, "/chat/completions") { post(body.toRequestBody("application/json".toMediaType())) }
-        return AiReply(parseReply(config.provider, json), config.model)
+    /** [onTry]: tên bên sắp được gọi, để hiện cho người dùng. */
+    suspend fun chat(config: AiConfig, system: String, user: String, onTry: (String) -> Unit = {}): AiReply {
+        val provider = config.provider
+        suspend fun ask(route: AiRoute): AiReply {
+            onTry(route.label)
+            val body = chatBody(provider, route.model, system, user, route.maxTokens)
+            val json = send(config, route, "/chat/completions") {
+                post(body.toRequestBody("application/json".toMediaType()))
+            }
+            return AiReply(parseReply(route.label, json), route.label, route.model)
+        }
+        return if (provider.keyUrl == null) rotation.run(FREE_ROUTES, ::ask) else ask(config.route())
     }
 
     /** Các model viết được chữ mà key này dùng được, lấy từ nhà cung cấp. */
-    suspend fun models(config: AiConfig): List<String> = parseModels(send(config, "/models"))
+    suspend fun models(config: AiConfig): List<String> = parseModels(send(config, config.route(), "/models"))
 
-    private suspend fun send(config: AiConfig, path: String, build: Request.Builder.() -> Unit = {}): JSONObject {
-        val provider = config.provider
-        val key = config.key?.trim()?.ifEmpty { null }
-        if (key == null && provider.keyUrl != null) throw AiException("Chưa nhập API key của ${provider.label}")
+    private fun AiConfig.route() = AiRoute(provider.label, provider.baseUrl, model)
+
+    private suspend fun send(
+        config: AiConfig,
+        route: AiRoute,
+        path: String,
+        build: Request.Builder.() -> Unit = {},
+    ): JSONObject {
+        val free = config.provider.keyUrl == null
+        // Bản miễn phí đi qua nhiều bên, không bao giờ kèm key.
+        val key = if (free) null else config.key?.trim()?.ifEmpty { null }
+        if (key == null && !free) throw AiException("Chưa nhập API key của ${route.label}")
         // Ký tự lạ (chép nhầm) sẽ làm OkHttp từ chối header.
-        if (key?.any { it !in '!'..'~' } == true) throw AiException("API key của ${provider.label} có ký tự không hợp lệ")
+        if (key?.any { it !in '!'..'~' } == true) throw AiException("API key của ${route.label} có ký tự không hợp lệ")
         val request = Request.Builder()
-            .url(provider.baseUrl + path)
+            .url(route.baseUrl + path)
             .apply { if (key != null) header("Authorization", "Bearer $key") }
             .apply(build)
             .build()
         return withContext(Dispatchers.IO) {
             try {
-                http.newCall(request).await().use { parseBody(provider, config.model, it.code, it.body.string()) }
+                (if (free) freeHttp else http).newCall(request).await()
+                    .use { parseBody(route.label, route.model, it.code, it.body.string()) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: AiException) {
                 throw e
             } catch (e: IOException) {
-                throw AiNetworkException("Không kết nối được tới ${provider.label}. Kiểm tra mạng rồi thử lại.", e)
+                throw AiNetworkException("Không kết nối được tới ${route.label}. Kiểm tra mạng rồi thử lại.", e)
             }
         }
     }
@@ -92,12 +108,13 @@ class AiClient {
     }
 }
 
-internal fun chatBody(provider: AiProvider, model: String, system: String, user: String): String {
+internal fun chatBody(provider: AiProvider, model: String, system: String, user: String, maxTokens: Int? = null): String {
     fun message(role: String, content: String) = JSONObject().put("role", role).put("content", content)
     val body = JSONObject()
         .put("model", model)
         .put("messages", JSONArray().put(message("system", system)).put(message("user", user)))
         .put("stream", false)
+    if (maxTokens != null) body.put("max_tokens", maxTokens)
     // Tóm tắt không cần suy luận dài; để mặc định thì chậm và tốn token hơn nhiều.
     when (provider) {
         AiProvider.GEMINI -> body.put("reasoning_effort", "low")
@@ -110,7 +127,7 @@ internal fun chatBody(provider: AiProvider, model: String, system: String, user:
 private val THINK = Regex("""^\s*<think>.*?</think>""", RegexOption.DOT_MATCHES_ALL)
 
 /** Đọc phản hồi thành JSON; là lỗi thì ném [AiException] đã viết cho người dùng đọc. */
-internal fun parseBody(provider: AiProvider, model: String, code: Int, body: String): JSONObject {
+internal fun parseBody(provider: String, model: String, code: Int, body: String): JSONObject {
     // Gemini có lúc bọc lỗi trong một mảng.
     val json = runCatching {
         if (body.trimStart().startsWith("[")) JSONArray(body).getJSONObject(0) else JSONObject(body)
@@ -121,15 +138,15 @@ internal fun parseBody(provider: AiProvider, model: String, code: Int, body: Str
         val status = if (code in 200..299) error?.optInt("code") ?: code else code
         throw AiException(errorMessage(provider, model, status, error?.optString("message").orEmpty()))
     }
-    return json ?: throw AiException("${provider.label} trả về dữ liệu không đọc được. Thử lại sau.")
+    return json ?: throw AiException("$provider trả về dữ liệu không đọc được. Thử lại sau.")
 }
 
-internal fun parseReply(provider: AiProvider, json: JSONObject): String {
+internal fun parseReply(provider: String, json: JSONObject): String {
     val message = json.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")
     val content = message?.takeUnless { it.isNull("content") }?.optString("content").orEmpty()
     // Vài model để cả phần suy luận trong câu trả lời.
     return content.replace(THINK, "").trim()
-        .ifEmpty { throw AiException("${provider.label} không trả về nội dung nào. Thử lại hoặc đổi model.") }
+        .ifEmpty { throw AiException("$provider không trả về nội dung nào. Thử lại hoặc đổi model.") }
 }
 
 /** Chữ trong tên của các model không dùng để viết: tạo ảnh, giọng nói, embedding, kiểm duyệt... */
@@ -153,18 +170,7 @@ internal fun parseModels(json: JSONObject): List<String> {
 /** Model miễn phí của OpenRouter. */
 internal val String.isFreeModel: Boolean get() = endsWith(":free") || this == "openrouter/free"
 
-private fun errorMessage(provider: AiProvider, model: String, code: Int, detail: String): String {
-    val name = provider.label
-    if (provider.keyUrl == null) {
-        // Người dùng không có key hay tài khoản nào để sửa, chỉ có thể chờ hoặc chuyển sang key của mình.
-        val text = when {
-            code == 413 -> "Nội dung thread quá dài so với giới hạn của $name. Chọn mức độ tóm tắt thấp hơn"
-            code == 429 -> "Đã hết lượt của $name. Chờ một lúc rồi thử lại"
-            code >= 500 -> "$name đang quá tải hoặc gặp lỗi. Thử lại sau"
-            else -> "$name đang không dùng được (lỗi $code). Thử lại sau"
-        }
-        return "$text, hoặc dùng API key của bạn trong Cài đặt AI."
-    }
+private fun errorMessage(name: String, model: String, code: Int, detail: String): String {
     val badKey = code == 401 || (code == 400 && detail.contains("api key", ignoreCase = true))
     val text = when {
         // Khỏi kèm chi tiết: có bên chép lại một phần key trong đó.

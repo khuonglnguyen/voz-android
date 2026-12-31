@@ -117,7 +117,7 @@ fun AiSettingsDialog(onDismiss: () -> Unit, onSaved: () -> Unit = {}) {
                 Text(draft.level.description, Modifier.padding(top = 4.dp))
                 Text(
                     "Khi bạn bấm tóm tắt, nội dung bài viết (không kèm tên người viết) được gửi thẳng tới " +
-                        "${provider.label}." + if (keyUrl != null) " Key chỉ lưu trên máy này." else "",
+                        if (keyUrl != null) "${provider.label}. Key chỉ lưu trên máy này." else "một trong các bên kể trên.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 8.dp),

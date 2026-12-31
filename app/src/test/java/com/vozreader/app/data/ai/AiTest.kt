@@ -6,12 +6,15 @@ import com.vozreader.app.data.model.Post
 import com.vozreader.app.data.model.ThreadPage
 import com.vozreader.app.ui.thread.formatSummary
 import com.vozreader.app.ui.thread.pageRanges
+import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.IOException
+import java.net.SocketTimeoutException
 
 class AiTest {
     private fun text(s: String) = ContentBlock.Text(AnnotatedString(s), emptyMap())
@@ -105,7 +108,7 @@ class AiTest {
         assertFalse(JSONObject(chatBody(AiProvider.GEMINI, "m", "s", "u")).has("thinking"))
     }
 
-    private fun reply(code: Int, body: String) = parseReply(AiProvider.GROQ, parseBody(AiProvider.GROQ, "m", code, body))
+    private fun reply(code: Int, body: String) = parseReply("Groq", parseBody("Groq", "m", code, body))
 
     @Test
     fun docDanhSachModel() {
@@ -135,7 +138,7 @@ class AiTest {
     @Test
     fun baoLoi() {
         fun error(p: AiProvider, code: Int, body: String) =
-            assertThrows(AiException::class.java) { parseBody(p, "m", code, body) }.message!!
+            assertThrows(AiException::class.java) { parseBody(p.label, "m", code, body) }.message!!
         assertEquals(
             "API key của Gemini không đúng hoặc đã bị thu hồi.",
             error(AiProvider.GEMINI, 400, """[{"error":{"code":400,"message":"Please pass a valid API key"}}]"""),
@@ -147,12 +150,73 @@ class AiTest {
         assertTrue("hết hạn mức" in error(AiProvider.OPENROUTER, 200, """{"error":{"message":"x","code":429}}"""))
         assertTrue("không đủ tiền" in error(AiProvider.DEEPSEEK, 402, ""))
         assertTrue("quá tải" in error(AiProvider.GROQ, 503, "<html>"))
-        // Bản miễn phí: không nói về key hay tài khoản mà người dùng không có, luôn chỉ cách dùng key của mình.
-        val limited = error(AiProvider.KILO, 429, """{"error":{"code":"PROMOTION_MODEL_LIMIT_REACHED","message":"x"}}""")
-        assertTrue(limited, "hết lượt" in limited && "API key của bạn" in limited)
-        val busy = error(AiProvider.KILO, 503, """{"error":"No free models are currently available","message":"x"}""")
-        assertTrue(busy, "quá tải" in busy)
-        assertFalse("không đúng" in error(AiProvider.KILO, 401, ""))
+    }
+
+    private val a1 = AiRoute("A1", "https://a", "1")
+    private val a2 = AiRoute("A2", "https://a", "2")
+    private val b1 = AiRoute("B1", "https://b", "1")
+
+    /** Chạy một lượt xoay vòng; trả về các model đã thử và kết quả (null là hỏng hết). */
+    private fun FreeRotation.tryAll(errors: Map<AiRoute, AiException>): Pair<List<AiRoute>, Result<AiReply>> {
+        val tried = mutableListOf<AiRoute>()
+        val result = runCatching {
+            runBlocking {
+                run(listOf(a1, a2, b1)) { route ->
+                    tried += route
+                    errors[route]?.let { throw it }
+                    AiReply("ok", route.label, route.model)
+                }
+            }
+        }
+        return tried to result
+    }
+
+    @Test
+    fun hetLuotThiSangModelKhac() {
+        var now = 0L
+        val rotation = FreeRotation { now }
+        val limited = mapOf(a1 to AiException("429"))
+        val (tried, result) = rotation.tryAll(limited)
+        assertEquals(listOf(a1, a2), tried)
+        assertEquals("A2", result.getOrThrow().provider)
+        // Lần sau bỏ qua model vừa hết lượt, nghỉ xong thì thử lại từ đầu.
+        assertEquals(listOf(a2), rotation.tryAll(emptyMap()).first)
+        now = 11 * 60_000L
+        assertEquals(listOf(a1), rotation.tryAll(emptyMap()).first)
+    }
+
+    @Test
+    fun hongHetThiBaoLoi() {
+        val rotation = FreeRotation { 0L }
+        val all = listOf(a1, a2, b1).associateWith { AiException("429") }
+        val (tried, result) = rotation.tryAll(all)
+        assertEquals(listOf(a1, a2, b1), tried)
+        val message = result.exceptionOrNull()!!.message!!
+        assertTrue(message, "hết lượt" in message && "API key của bạn" in message)
+        // Tất cả đang nghỉ thì vẫn thử chứ không báo lỗi ngay.
+        assertEquals(listOf(a1), rotation.tryAll(emptyMap()).first)
+    }
+
+    @Test
+    fun matMangThiKhongThuLaiCungCho() {
+        val rotation = FreeRotation { 0L }
+        val offline = listOf(a1, a2, b1).associateWith { AiNetworkException("x", IOException()) }
+        val (tried, result) = rotation.tryAll(offline)
+        assertEquals(listOf(a1, b1), tried)
+        assertTrue(result.exceptionOrNull() is AiNetworkException)
+        // Có mạng lại thì bắt đầu từ model đầu tiên; còn chờ quá lâu thì tính là lỗi của model.
+        assertEquals(listOf(a1), rotation.tryAll(emptyMap()).first)
+        val slow = mapOf(a1 to AiNetworkException("x", SocketTimeoutException()))
+        assertEquals(listOf(a1, b1), rotation.tryAll(slow).first)
+        assertEquals(listOf(a2), rotation.tryAll(emptyMap()).first)
+    }
+
+    @Test
+    fun danhSachMienPhi() {
+        assertEquals(FREE_ROUTES.size, FREE_ROUTES.distinctBy { it.baseUrl to it.model }.size)
+        assertTrue(FREE_ROUTES.all { it.baseUrl.startsWith("https://") })
+        assertEquals(8_192, JSONObject(chatBody(AiProvider.KILO, "m", "s", "u", 8_192)).getInt("max_tokens"))
+        assertFalse(JSONObject(chatBody(AiProvider.KILO, "m", "s", "u")).has("max_tokens"))
     }
 
     @Test

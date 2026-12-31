@@ -439,10 +439,11 @@ class ThreadViewModel(
                     if (digest.full) break
                 }
                 if (digest.postCount == 0) throw AiException("Thread này không có nội dung chữ để tóm tắt.")
-                _summary.value = SummaryState.Loading("${config.provider.label} đang tóm tắt ${digest.postCount} bài…")
-                val reply = app.aiClient.chat(config, summaryPrompt(config.level), digest.text)
+                val reply = app.aiClient.chat(config, summaryPrompt(config.level), digest.text) { name ->
+                    _summary.value = SummaryState.Loading("$name đang tóm tắt ${digest.postCount} bài…")
+                }
                 SummaryState.Loaded(
-                    reply.text, digest.postCount, digest.pages, s.totalPages, config.provider.label, reply.model,
+                    reply.text, digest.postCount, digest.pages, s.totalPages, reply.provider, reply.model,
                 )
             } catch (e: CancellationException) {
                 throw e

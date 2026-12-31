@@ -77,7 +77,7 @@ fun SummarySheet(
                     // Bản miễn phí chạy ngay không qua màn cài đặt, nên phải nói ở đây.
                     if (free) {
                         Text(
-                            "Đang dùng bản miễn phí qua Kilo, có lúc chậm. Nội dung thread " +
+                            "Đang dùng bản miễn phí, có lúc chậm. Hết lượt ở model này thì tự sang model khác. Nội dung thread " +
                                 "(không kèm tên người viết) có thể bị lưu lại để cải thiện AI.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,

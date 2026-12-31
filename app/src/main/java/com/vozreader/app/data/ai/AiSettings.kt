@@ -28,21 +28,20 @@ enum class AiProvider(
     val note: String,
     /** Số ký tự nội dung thread gửi đi tối đa. */
     val maxChars: Int = 300_000,
-    /** Model gọi thay một lần khi model đang chọn báo lỗi. */
-    val fallbackModel: String? = null,
 ) {
-    /** Mặc định cho người chưa có key. Kilo cho gọi model miễn phí không cần key và tính giới hạn theo IP của từng máy. */
+    /**
+     * Mặc định cho người chưa có key: xoay vòng qua các model trong [FREE_ROUTES], không chỉ của Kilo.
+     * Địa chỉ và model ở đây chỉ là của mục đầu danh sách.
+     */
     KILO(
-        "Kilo (miễn phí)",
-        "https://api.kilo.ai/api/gateway",
-        "upstage/solar-mini-4-5-free",
+        "Miễn phí",
+        FREE_ROUTES.first().baseUrl,
+        FREE_ROUTES.first().model,
         null,
-        "Dùng được ngay, không cần API key. Có giới hạn lượt dùng, có lúc chậm hoặc quá tải. " +
-            "Nội dung gửi lên có thể bị lưu lại để cải thiện AI.",
-        // Model dự phòng thay đổi theo lúc, chừa chỗ cho model có ngữ cảnh ngắn.
+        "Dùng được ngay, không cần API key. Lần lượt thử ${FREE_ROUTES.size} model của Kilo, Vireonix và flm, " +
+            "cái này hết lượt thì tự sang cái khác. Có lúc chậm, và nội dung gửi lên có thể bị lưu lại để cải thiện AI.",
+        // Vừa với model có ngữ cảnh ngắn nhất trong danh sách.
         maxChars = 150_000,
-        // Kilo tự chọn model miễn phí đang chạy được: chậm hơn, có lúc chen chữ lạ, nhưng không hỏng khi một model bị gỡ.
-        fallbackModel = "kilo-auto/free",
     ),
     GEMINI(
         "Gemini",
